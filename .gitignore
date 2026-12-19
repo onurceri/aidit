@@ -34,6 +34,14 @@ Thumbs.db
 
 # aidit local state (tests / dev)
 .aidit-test/
+.aidit-demo/
+*.bak
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/agents.json
+/scan.json
+__pycache__/
 *.db
 *.db-shm
 *.db-wal

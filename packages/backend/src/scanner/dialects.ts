@@ -20,7 +20,9 @@ export type DialectId =
   | 'amp'
   | 'goose'
   | 'continue'
-  | 'vibe';
+  | 'vibe'
+  | 'pi'
+  | 'hermes';
 
 export type RemoteUrlKey = 'url' | 'serverUrl' | 'httpUrl';
 
@@ -32,6 +34,18 @@ export interface DialectOptions {
   toggle?: boolean;
 }
 
+export interface ClaudeOAuthInput {
+  clientId?: string | null;
+  callbackPort?: number | null;
+}
+
+export interface OpencodeOAuthInput {
+  client_id?: string | null;
+  scope?: string | null;
+}
+
+export type ServerOAuthInput = ClaudeOAuthInput | OpencodeOAuthInput | false | null;
+
 /** A transport-agnostic server as edited in the UI. */
 export interface NormalizedServer {
   name: string;
@@ -41,6 +55,8 @@ export interface NormalizedServer {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  /** Agent-specific OAuth config; omitted unless explicitly edited. */
+  oauth?: ServerOAuthInput;
   enabled: boolean;
 }
 
@@ -98,6 +114,28 @@ function nonEmpty<T extends object>(value: T | undefined): T | undefined {
   return value && Object.keys(value).length > 0 ? value : undefined;
 }
 
+/** Keeps an existing optional field when the caller didn't provide a replacement. */
+function optionalRecord(
+  next: Record<string, string> | undefined,
+  existing: unknown,
+): Record<string, string> | undefined {
+  if (next !== undefined) return nonEmpty(next);
+  if (!isRecord(existing)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(existing)) {
+    if (typeof value === 'string') out[key] = value;
+    else if (typeof value === 'number' || typeof value === 'boolean') out[key] = String(value);
+  }
+  return nonEmpty(out);
+}
+
+/** Keeps an existing optional array when the caller didn't provide a replacement. */
+function optionalStringArray(next: string[] | undefined, existing: unknown): string[] | undefined {
+  if (next !== undefined) return nonEmpty(next);
+  if (!Array.isArray(existing)) return undefined;
+  return existing.filter((value): value is string => typeof value === 'string');
+}
+
 /** `command` may be a string or an argv array (`["npx", "-y", "pkg"]`). */
 function splitCommand(raw: Raw, argsKey = 'args'): { command?: string; args: string[] } {
   const explicitArgs = strArray(raw[argsKey]);
@@ -144,6 +182,26 @@ function everyEntry(collection: unknown, predicate: (entry: Raw) => boolean): bo
   if (!isRecord(collection)) return false;
   const entries = Object.values(collection).filter(isRecord);
   return entries.length > 0 && entries.every(predicate);
+}
+
+export const PI_SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+/** Pi names allow only letters, numbers, underscores and hyphens. */
+export function isValidPiServerName(name: string): boolean {
+  return PI_SERVER_NAME_PATTERN.test(name);
+}
+
+/** Pi treats hyphens and underscores as equivalent for collision checks. */
+export function canonicalPiServerName(name: string): string {
+  return name.replace(/_/g, '-');
+}
+
+const PI_OVERRIDE_KEYS = new Set(['enabled', 'exposure', 'toolExposure']);
+
+/** Project-level Pi entries may contain only overrides, not a server definition. */
+export function isPiOverrideEntry(raw: Raw): boolean {
+  const keys = Object.keys(raw);
+  return keys.length > 0 && keys.every((key) => PI_OVERRIDE_KEYS.has(key));
 }
 
 // ── dialects ─────────────────────────────────────────────────────────────────
@@ -198,8 +256,9 @@ const mcpServers: Dialect = {
         // keep an explicit `type: "stdio"` if the entry already had one
         type: existing && 'type' in existing ? 'stdio' : undefined,
         command: server.command,
-        args: nonEmpty(server.args),
-        env: nonEmpty(server.env),
+        args: optionalStringArray(server.args, existing?.args),
+        env: optionalRecord(server.env, existing?.env),
+        headers: optionalRecord(server.headers, existing?.headers),
       });
     }
     // Preserve whichever URL key the entry already used; otherwise use the agent's default.
@@ -211,15 +270,23 @@ const mcpServers: Dialect = {
     return merge(existing, managedKeys, {
       type: urlKey === 'url' ? server.transport : undefined,
       [urlKey]: server.url,
-      headers: nonEmpty(server.headers),
-      env: nonEmpty(server.env),
+      args: optionalStringArray(server.args, existing?.args),
+      headers: optionalRecord(server.headers, existing?.headers),
+      env: optionalRecord(server.env, existing?.env),
     });
   },
   setEnabled(entry, enabled, name, root) {
-    if (enabled) delete entry.disabled;
-    else entry.disabled = true;
+    if ('enabled' in entry && !('disabled' in entry)) {
+      entry.enabled = enabled;
+    } else {
+      if (enabled) delete entry.disabled;
+      else entry.disabled = true;
+      if ('enabled' in entry) entry.enabled = enabled;
+    }
     if (Array.isArray(root.disabledMcpServers)) {
-      const rest = strArray(root.disabledMcpServers).filter((n) => n !== name);
+      const list = root.disabledMcpServers;
+      const rest = list.filter((n) => n !== name);
+      if (rest.length === list.length) return;
       if (rest.length > 0) root.disabledMcpServers = rest;
       else delete root.disabledMcpServers;
     }
@@ -254,13 +321,16 @@ const vscode: Dialect = {
       ? merge(existing, managedKeys, {
           type: 'stdio',
           command: server.command,
-          args: nonEmpty(server.args),
-          env: nonEmpty(server.env),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         })
       : merge(existing, managedKeys, {
           type: server.transport,
           url: server.url,
-          headers: nonEmpty(server.headers),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         });
   },
 };
@@ -299,17 +369,23 @@ const opencode: Dialect = {
   },
   encode(server, existing) {
     const managedKeys = ['type', 'command', 'environment', 'url', 'headers', 'enabled'];
+    const existingArgs = Array.isArray(existing?.command)
+      ? (existing.command as unknown[]).slice(1).filter((v): v is string => typeof v === 'string')
+      : undefined;
+    const args = server.args ?? existingArgs;
     return server.transport === 'stdio'
       ? merge(existing, managedKeys, {
           type: 'local',
-          command: [server.command ?? '', ...(server.args ?? [])],
-          environment: nonEmpty(server.env),
+          command: [server.command ?? '', ...(args ?? [])],
+          environment: optionalRecord(server.env, existing?.environment),
+          headers: optionalRecord(server.headers, existing?.headers),
           enabled: server.enabled,
         })
       : merge(existing, managedKeys, {
           type: 'remote',
           url: server.url,
-          headers: nonEmpty(server.headers),
+          headers: optionalRecord(server.headers, existing?.headers),
+          environment: optionalRecord(server.env, existing?.environment),
           enabled: server.enabled,
         });
   },
@@ -346,13 +422,15 @@ const crush: Dialect = {
       ? merge(existing, managedKeys, {
           type: 'stdio',
           command: server.command,
-          args: nonEmpty(server.args),
-          env: nonEmpty(server.env),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         })
       : merge(existing, managedKeys, {
           type: server.transport,
           url: server.url,
-          headers: nonEmpty(server.headers),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         });
   },
   setEnabled(entry, enabled) {
@@ -387,12 +465,14 @@ const codex: Dialect = {
     return server.transport === 'stdio'
       ? merge(existing, managedKeys, {
           command: server.command,
-          args: nonEmpty(server.args),
-          env: nonEmpty(server.env),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          http_headers: optionalRecord(server.headers, existing?.http_headers),
         })
       : merge(existing, managedKeys, {
           url: server.url,
-          http_headers: nonEmpty(server.headers),
+          env: optionalRecord(server.env, existing?.env),
+          http_headers: optionalRecord(server.headers, existing?.http_headers),
         });
   },
   setEnabled(entry, enabled) {
@@ -437,13 +517,29 @@ const zed: Dialect = {
   },
   encode(server, existing) {
     const managedKeys = ['command', 'args', 'env', 'url', 'headers'];
+    if (server.transport === 'stdio' && isRecord(existing?.command)) {
+      const legacy = existing.command;
+      return merge(existing, managedKeys, {
+        command: merge(legacy, ['path', 'args', 'env'], {
+          path: server.command,
+          args: server.args === undefined ? legacy.args : nonEmpty(server.args),
+          env: optionalRecord(server.env, legacy.env),
+        }),
+      });
+    }
     return server.transport === 'stdio'
       ? merge(existing, managedKeys, {
           command: server.command,
-          args: server.args ?? [],
-          env: nonEmpty(server.env),
+          args: server.args === undefined ? existing?.args : (server.args ?? []),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         })
-      : merge(existing, managedKeys, { url: server.url, headers: nonEmpty(server.headers) });
+      : merge(existing, managedKeys, {
+          url: server.url,
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
+        });
   },
 };
 
@@ -493,14 +589,17 @@ const goose: Dialect = {
           ...base,
           type: 'stdio',
           cmd: server.command,
-          args: server.args ?? [],
-          envs: server.env ?? {},
+          args: optionalStringArray(server.args, existing?.args) ?? [],
+          envs: optionalRecord(server.env, existing?.envs) ?? {},
+          headers: optionalRecord(server.headers, existing?.headers),
         })
       : merge(withDefaults, managedKeys, {
           ...base,
           type: server.transport === 'sse' ? 'sse' : 'streamable_http',
           uri: server.url,
-          headers: nonEmpty(server.headers),
+          args: optionalStringArray(server.args, existing?.args),
+          envs: optionalRecord(server.env, existing?.envs),
+          headers: optionalRecord(server.headers, existing?.headers),
         });
   },
   setEnabled(entry, enabled) {
@@ -518,6 +617,7 @@ const continueDev: Dialect = {
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
     const url = str(raw.url);
+    const requestOptions = isRecord(raw.requestOptions) ? raw.requestOptions : undefined;
     return {
       transport:
         normalizeTransport(raw.type) ?? (command ? 'stdio' : url ? urlTransport(url) : 'unknown'),
@@ -525,25 +625,167 @@ const continueDev: Dialect = {
       args,
       env: strRecord(raw.env),
       url,
-      headers: strRecord(raw.requestOptions && (raw.requestOptions as Raw).headers),
+      headers: strRecord(requestOptions?.headers),
       enabled: true,
       editable: true,
     };
   },
   encode(server, existing) {
-    const managedKeys = ['name', 'type', 'command', 'args', 'env', 'url'];
+    const managedKeys = ['name', 'type', 'command', 'args', 'env', 'url', 'requestOptions'];
+    const existingOptions = isRecord(existing?.requestOptions)
+      ? { ...(existing.requestOptions as Raw) }
+      : {};
+    if (server.headers !== undefined) {
+      if (Object.keys(server.headers).length > 0) existingOptions.headers = server.headers;
+      else delete existingOptions.headers;
+    }
+    const requestOptions = Object.keys(existingOptions).length > 0 ? existingOptions : undefined;
     return server.transport === 'stdio'
       ? merge(existing, managedKeys, {
           name: server.name,
           command: server.command,
-          args: nonEmpty(server.args),
-          env: nonEmpty(server.env),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          requestOptions,
         })
       : merge(existing, managedKeys, {
           name: server.name,
           type: server.transport === 'sse' ? 'sse' : 'streamable-http',
           url: server.url,
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          requestOptions,
         });
+  },
+};
+
+/** Pi: `mcpServers` in `~/.pi/agent/mcp.json` and project `.pi/mcp.json`. */
+const pi: Dialect = {
+  id: 'pi',
+  collections: [['mcpServers']],
+  shape: 'record',
+  toggle: true,
+  decode(_name, raw) {
+    if (isPiOverrideEntry(raw)) {
+      return {
+        transport: 'unknown',
+        args: [],
+        enabled: raw.enabled !== false,
+        editable: false,
+      };
+    }
+    const { command, args } = splitCommand(raw);
+    const url = str(raw.url);
+    const explicit = normalizeTransport(raw.type) ?? normalizeTransport(raw.transport);
+    return {
+      transport: explicit ?? (command ? 'stdio' : url ? 'http' : 'unknown'),
+      command,
+      args,
+      env: strRecord(raw.env),
+      url,
+      headers: strRecord(raw.headers),
+      enabled: raw.enabled !== false,
+      editable: true,
+    };
+  },
+  encode(server, existing) {
+    if (server.transport === 'sse') {
+      throw new Error('Pi does not support legacy SSE transport');
+    }
+    const managedKeys = [
+      'command',
+      'args',
+      'env',
+      'url',
+      'headers',
+      'type',
+      'transport',
+      'enabled',
+      'disabled',
+    ];
+    const enabled = server.enabled ? undefined : false;
+    return server.transport === 'stdio'
+      ? merge(existing, managedKeys, {
+          command: server.command,
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          enabled,
+        })
+      : merge(existing, managedKeys, {
+          url: server.url,
+          headers: optionalRecord(server.headers, existing?.headers),
+          enabled,
+        });
+  },
+  setEnabled(entry, enabled) {
+    delete entry.disabled;
+    // Project-level override entries must keep an explicit boolean so they are
+    // not mistaken for empty server definitions after toggling.
+    if (isPiOverrideEntry(entry)) {
+      entry.enabled = enabled;
+    } else if (enabled) {
+      delete entry.enabled;
+    } else {
+      entry.enabled = false;
+    }
+  },
+};
+
+/** Hermes Agent: `mcp_servers` in `~/.hermes/config.yaml`. */
+const hermes: Dialect = {
+  id: 'hermes',
+  collections: [['mcp_servers']],
+  shape: 'record',
+  toggle: true,
+  decode(_name, raw) {
+    const { command, args } = splitCommand(raw);
+    const url = str(raw.url);
+    const explicit = normalizeTransport(raw.type) ?? normalizeTransport(raw.transport);
+    return {
+      transport: explicit ?? (command ? 'stdio' : url ? 'http' : 'unknown'),
+      command,
+      args,
+      env: strRecord(raw.env),
+      url,
+      headers: strRecord(raw.headers),
+      enabled: raw.enabled !== false,
+      editable: true,
+    };
+  },
+  encode(server, existing) {
+    if (server.transport === 'sse') {
+      throw new Error('Hermes does not support legacy SSE transport');
+    }
+    const managedKeys = [
+      'command',
+      'args',
+      'env',
+      'url',
+      'headers',
+      'http_headers',
+      'type',
+      'transport',
+      'enabled',
+      'disabled',
+    ];
+    const enabled = server.enabled ? undefined : false;
+    return server.transport === 'stdio'
+      ? merge(existing, managedKeys, {
+          command: server.command,
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          enabled,
+        })
+      : merge(existing, managedKeys, {
+          url: server.url,
+          headers: optionalRecord(server.headers, existing?.headers),
+          enabled,
+        });
+  },
+  setEnabled(entry, enabled) {
+    delete entry.disabled;
+    if (enabled) delete entry.enabled;
+    else entry.enabled = false;
   },
 };
 
@@ -576,14 +818,16 @@ const vibe: Dialect = {
           name: server.name,
           transport: 'stdio',
           command: server.command,
-          args: nonEmpty(server.args),
-          env: nonEmpty(server.env),
+          args: optionalStringArray(server.args, existing?.args),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         })
       : merge(existing, managedKeys, {
           name: server.name,
-          transport: 'http',
+          transport: server.transport === 'sse' ? 'sse' : 'http',
           url: server.url,
-          headers: nonEmpty(server.headers),
+          env: optionalRecord(server.env, existing?.env),
+          headers: optionalRecord(server.headers, existing?.headers),
         });
   },
 };
@@ -599,6 +843,8 @@ export const DIALECTS: Record<DialectId, Dialect> = {
   goose,
   continue: continueDev,
   vibe,
+  pi,
+  hermes,
 };
 
 /** Detection order for configs that don't come with an agent hint. */
@@ -624,6 +870,29 @@ export function getCollection(root: Raw, path: string[]): unknown {
   return current;
 }
 
+export type CollectionStatus = 'present' | 'absent' | 'incompatible';
+
+/** Describes whether a collection path exists with the shape its dialect expects. */
+export function collectionStatus(
+  root: unknown,
+  dialect: Dialect,
+  path: string[],
+): CollectionStatus {
+  let current: unknown = root;
+  for (let i = 0; i < path.length; i += 1) {
+    if (!isRecord(current)) return 'incompatible';
+    const key = path[i];
+    if (!Object.prototype.hasOwnProperty.call(current, key) || current[key] === undefined) {
+      return 'absent';
+    }
+    current = current[key];
+    if (i < path.length - 1 && !isRecord(current)) return 'incompatible';
+  }
+  return (dialect.shape === 'array' ? Array.isArray(current) : isRecord(current))
+    ? 'present'
+    : 'incompatible';
+}
+
 export interface ResolvedDialect {
   dialect: Dialect;
   /** The key path of the collection that exists (or will be created). */
@@ -633,10 +902,7 @@ export interface ResolvedDialect {
 }
 
 function findPresent(root: Raw, dialect: Dialect): string[] | undefined {
-  return dialect.collections.find((path) => {
-    const value = getCollection(root, path);
-    return dialect.shape === 'array' ? Array.isArray(value) : isRecord(value);
-  });
+  return dialect.collections.find((path) => collectionStatus(root, dialect, path) === 'present');
 }
 
 /**
@@ -649,6 +915,15 @@ export function resolveDialect(
   preferred?: DialectId | null,
 ): ResolvedDialect | null {
   const obj = isRecord(root) ? root : {};
+
+  // Pi and Hermes share collection names with Codex/standard layouts, so they are
+  // only resolved when explicitly requested by the owning agent.
+  if (preferred === 'pi' || preferred === 'hermes') {
+    const dialect = DIALECTS[preferred];
+    const path = findPresent(obj, dialect);
+    if (path) return { dialect, path, present: true };
+    return { dialect, path: dialect.collections[0], present: false };
+  }
 
   if (preferred) {
     const dialect = DIALECTS[preferred];

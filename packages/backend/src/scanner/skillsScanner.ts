@@ -43,7 +43,25 @@ function readHead(filePath: string): string {
   }
 }
 
-function toSkillFile(filePath: string): SkillFile {
+export function skillSlugFromPath(filePath: string): string {
+  return basename(filePath) === 'SKILL.md'
+    ? basename(dirname(filePath))
+    : basename(filePath, extname(filePath));
+}
+
+/**
+ * Normalizes a user-supplied skill folder name. Returns null for names that
+ * cannot be represented as a single safe path segment.
+ */
+export function sanitizeSkillSlug(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '.' || trimmed === '..') return null;
+  if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('\0')) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function toSkillFile(filePath: string): SkillFile {
   let sizeBytes = 0;
   let lastModified = new Date(0).toISOString();
 
@@ -57,8 +75,7 @@ function toSkillFile(filePath: string): SkillFile {
 
   const head = readHead(filePath);
   const meta = readFrontmatter(head);
-  const fallbackName =
-    basename(filePath) === 'SKILL.md' ? basename(dirname(filePath)) : basename(filePath, '.md');
+  const fallbackName = skillSlugFromPath(filePath);
   const firstParagraph = head
     .replace(/^---[\s\S]*?---/, '')
     .split(/\r?\n/)

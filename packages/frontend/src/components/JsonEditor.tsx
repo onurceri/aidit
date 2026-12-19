@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import Editor, { type OnMount } from '@monaco-editor/react';
+import type { OnMount } from '@monaco-editor/react';
 import { Loader, Check, AlertTriangle } from 'lucide-react';
+import { MonacoEditor } from './MonacoEditor';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -9,6 +10,7 @@ interface JsonEditorProps {
   language?: 'json' | 'yaml' | 'toml' | 'ini';
   readOnly?: boolean;
   onSave?: (content: string) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function JsonEditor({
@@ -16,16 +18,41 @@ export function JsonEditor({
   language = 'json',
   readOnly = false,
   onSave,
+  onDirtyChange,
 }: JsonEditorProps) {
   const [editorContent, setEditorContent] = useState(content);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const editorContentRef = useRef(content);
+  const onSaveRef = useRef(onSave);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  const readOnlyRef = useRef(readOnly);
+  const savingRef = useRef(false);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
+  onSaveRef.current = onSave;
+  onDirtyChangeRef.current = onDirtyChange;
+  readOnlyRef.current = readOnly;
+
+  const dirty = editorContent !== content;
+
+  // Reset the editor when the caller switches to a different config/file.
   useEffect(() => {
+    if (content === editorContentRef.current) return;
+    editorContentRef.current = content;
     setEditorContent(content);
+    setSaveStatus('idle');
+    setSaveError(null);
+    if (savedTimerRef.current) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = undefined;
+    }
   }, [content]);
+
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty);
+  }, [dirty]);
 
   useEffect(() => {
     return () => {
@@ -34,18 +61,25 @@ export function JsonEditor({
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (!onSave || saveStatus === 'saving') return;
+    if (!onSaveRef.current || readOnlyRef.current || savingRef.current) return;
+    // Read from Monaco directly so Ctrl/Cmd+S always saves the current text,
+    // even if the editor action closure was registered on mount.
+    const current = editorRef.current?.getValue() ?? editorContentRef.current;
+    savingRef.current = true;
     setSaveStatus('saving');
     setSaveError(null);
     try {
-      await onSave(editorContent);
+      await onSaveRef.current(current);
       setSaveStatus('saved');
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
     } catch (err) {
       setSaveStatus('error');
       setSaveError(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      savingRef.current = false;
     }
-  }, [onSave, editorContent, saveStatus]);
+  }, []);
 
   const handleMount: OnMount = useCallback(
     (editor, monaco) => {
@@ -55,7 +89,9 @@ export function JsonEditor({
         id: 'save-content',
         label: 'Save Config',
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
-        run: () => handleSave(),
+        run: () => {
+          void handleSave();
+        },
       });
     },
     [handleSave],
@@ -70,6 +106,9 @@ export function JsonEditor({
       {!readOnly ? (
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2 text-xs">
+            {dirty && saveStatus !== 'saving' ? (
+              <span className="text-fg-2">Unsaved changes</span>
+            ) : null}
             {saveStatus === 'saving' ? (
               <span className="flex items-center gap-1.5 text-fg-2">
                 <Loader className="w-3 h-3 animate-spin" />
@@ -93,12 +132,18 @@ export function JsonEditor({
         </div>
       ) : null}
       <div className="rounded-md border border-border overflow-hidden">
-        <Editor
+        <MonacoEditor
           height={height}
           language={language}
           value={editorContent}
           theme={editorTheme}
-          onChange={(value) => setEditorContent(value ?? '')}
+          onChange={(value) => {
+            const next = value ?? '';
+            editorContentRef.current = next;
+            setEditorContent(next);
+            setSaveStatus((prev) => (prev === 'saving' ? prev : 'idle'));
+            setSaveError(null);
+          }}
           onMount={handleMount}
           options={{
             readOnly,

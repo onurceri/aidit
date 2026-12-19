@@ -433,6 +433,501 @@ describe('applyServerOperation', () => {
   });
 });
 
+describe('Pi dialect', () => {
+  it('is preferred-only and reads stdio, HTTP and project overrides', () => {
+    const parsed = {
+      mcpServers: {
+        std: {
+          command: 'node',
+          args: ['server.js'],
+          env: { TOKEN: 'x' },
+          auth: { type: 'bearer' },
+          oauth: { clientId: 'abc' },
+          exposure: 'workspace',
+          toolExposure: ['read'],
+          enabled: false,
+        },
+        remote: {
+          url: 'https://example.com/sse',
+          headers: { Authorization: 'Bearer x' },
+          auth: 'secret',
+        },
+        override: { enabled: false, exposure: 'project', toolExposure: ['search'] },
+      },
+    };
+
+    expect(extractMcp(parsed).dialect).toBe('mcp-servers');
+    const { dialect, servers, canAddServers, canToggleServers } = extractMcp(parsed, 'pi');
+    expect(dialect).toBe('pi');
+    expect(canAddServers).toBe(true);
+    expect(canToggleServers).toBe(true);
+    expect(servers.map((s) => [s.name, s.transport, s.enabled, s.control.canEdit])).toEqual([
+      ['std', 'stdio', false, true],
+      ['remote', 'http', true, true],
+      ['override', 'unknown', false, false],
+    ]);
+    expect(servers[0]).toMatchObject({
+      command: 'node',
+      args: ['server.js'],
+      env: { TOKEN: 'x' },
+      raw: {
+        auth: { type: 'bearer' },
+        oauth: { clientId: 'abc' },
+        exposure: 'workspace',
+        toolExposure: ['read'],
+      },
+    });
+    expect(servers[1]).toMatchObject({
+      url: 'https://example.com/sse',
+      headers: { Authorization: 'Bearer x' },
+      raw: { auth: 'secret' },
+    });
+    expect(servers[2].control).toMatchObject({ canToggle: true, canEdit: false });
+  });
+
+  it('validates names, equivalence, overrides and malformed entries', () => {
+    expect(
+      validateConfig(
+        JSON.stringify({
+          mcpServers: {
+            'good_name-1': { command: 'npx' },
+            override: { enabled: false, exposure: 'project', toolExposure: ['read'] },
+          },
+        }),
+        'json',
+        'pi',
+      ).valid,
+    ).toBe(true);
+    expect(validateConfig('{"mcpServers":{"bad name":{"command":"x"}}}', 'json', 'pi').valid).toBe(
+      false,
+    );
+    expect(
+      validateConfig(
+        '{"mcpServers":{"my-tool":{"command":"x"},"my_tool":{"command":"y"}}}',
+        'json',
+        'pi',
+      ).valid,
+    ).toBe(false);
+    expect(validateConfig('{"mcpServers":{"x":null}}', 'json', 'pi').valid).toBe(false);
+    expect(
+      validateConfig('{"mcpServers":{"x":{"command":"node","args":"bad"}}}', 'json', 'pi').valid,
+    ).toBe(false);
+    expect(
+      validateConfig(
+        '{"mcpServers":{"x":{"type":"sse","url":"https://example.com/sse"}}}',
+        'json',
+        'pi',
+      ).valid,
+    ).toBe(false);
+  });
+
+  it('keeps explicit enabled on project override entries when toggling', () => {
+    const disabled = JSON.stringify({ mcpServers: { override: { enabled: false } } });
+    const enabled = applyServerOperation(
+      disabled,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'override', enabled: true },
+    );
+    expect(parseContent(enabled, 'json').parsed).toEqual({
+      mcpServers: { override: { enabled: true } },
+    });
+    expect(validateConfig(enabled, 'json', 'pi').valid).toBe(true);
+    const reparsedEnabled = extractMcp(parseContent(enabled, 'json').parsed, 'pi');
+    expect(reparsedEnabled.servers).toMatchObject([
+      { name: 'override', enabled: true, control: { canEdit: false, canToggle: true } },
+    ]);
+
+    const reDisabled = applyServerOperation(
+      enabled,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'override', enabled: false },
+    );
+    expect(parseContent(reDisabled, 'json').parsed).toEqual({
+      mcpServers: { override: { enabled: false } },
+    });
+    expect(validateConfig(reDisabled, 'json', 'pi').valid).toBe(true);
+    const reparsedDisabled = extractMcp(parseContent(reDisabled, 'json').parsed, 'pi');
+    expect(reparsedDisabled.servers).toMatchObject([
+      { name: 'override', enabled: false, control: { canEdit: false, canToggle: true } },
+    ]);
+  });
+
+  it('round-trips unknown fields, toggles via enabled false and enforces names', () => {
+    const original = JSON.stringify({
+      theme: 'dark',
+      mcpServers: {
+        remote: {
+          url: 'https://old.example/mcp',
+          headers: { Authorization: 'Bearer old' },
+          auth: { type: 'bearer' },
+          oauth: { clientId: 'abc' },
+          exposure: 'project',
+          toolExposure: ['read'],
+          enabled: false,
+        },
+        my_tool: { command: 'old', args: ['a'], env: { A: '1' }, timeout: 30 },
+      },
+    });
+
+    const updated = applyServerOperation(
+      original,
+      'json',
+      'pi',
+      {},
+      {
+        op: 'upsert',
+        originalName: 'remote',
+        server: {
+          name: 'remote',
+          transport: 'http',
+          url: 'https://new.example/mcp',
+          headers: { Authorization: 'Bearer new' },
+          enabled: true,
+        },
+      },
+    );
+    const parsedUpdated = parseContent(updated, 'json').parsed as {
+      theme?: string;
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedUpdated.theme).toBe('dark');
+    expect(parsedUpdated.mcpServers?.remote).toEqual({
+      url: 'https://new.example/mcp',
+      headers: { Authorization: 'Bearer new' },
+      auth: { type: 'bearer' },
+      oauth: { clientId: 'abc' },
+      exposure: 'project',
+      toolExposure: ['read'],
+    });
+
+    const stdio = applyServerOperation(
+      updated,
+      'json',
+      'pi',
+      {},
+      {
+        op: 'upsert',
+        originalName: 'my_tool',
+        server: {
+          name: 'my_tool',
+          transport: 'stdio',
+          command: 'new',
+          args: ['b'],
+          env: { A: '2' },
+          enabled: true,
+        },
+      },
+    );
+    const parsedStdio = parseContent(stdio, 'json').parsed as {
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedStdio.mcpServers?.my_tool).toEqual({
+      command: 'new',
+      args: ['b'],
+      env: { A: '2' },
+      timeout: 30,
+    });
+
+    const disabled = applyServerOperation(
+      stdio,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'remote', enabled: false },
+    );
+    const parsedDisabled = parseContent(disabled, 'json').parsed as {
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedDisabled.mcpServers?.remote).toMatchObject({
+      enabled: false,
+      auth: { type: 'bearer' },
+      exposure: 'project',
+    });
+    expect(parsedDisabled.mcpServers?.remote).not.toHaveProperty('disabled');
+
+    const reenabled = applyServerOperation(
+      disabled,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'remote', enabled: true },
+    );
+    const parsedReenabled = parseContent(reenabled, 'json').parsed as {
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedReenabled.mcpServers?.remote).not.toHaveProperty('enabled');
+    expect(parsedReenabled.mcpServers?.remote).not.toHaveProperty('disabled');
+    expect(parsedReenabled.mcpServers?.remote).toMatchObject({ toolExposure: ['read'] });
+
+    const overrideConfig = JSON.stringify({
+      mcpServers: {
+        only_override: { enabled: false, exposure: 'project', toolExposure: ['read'] },
+      },
+    });
+    const overrideOn = applyServerOperation(
+      overrideConfig,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'only_override', enabled: true },
+    );
+    const parsedOverrideOn = parseContent(overrideOn, 'json').parsed as {
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedOverrideOn.mcpServers?.only_override).toEqual({
+      enabled: true,
+      exposure: 'project',
+      toolExposure: ['read'],
+    });
+    const overrideOff = applyServerOperation(
+      overrideOn,
+      'json',
+      'pi',
+      {},
+      { op: 'toggle', name: 'only_override', enabled: false },
+    );
+    const parsedOverrideOff = parseContent(overrideOff, 'json').parsed as {
+      mcpServers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedOverrideOff.mcpServers?.only_override).toEqual({
+      enabled: false,
+      exposure: 'project',
+      toolExposure: ['read'],
+    });
+
+    const conflictConfig = JSON.stringify({ mcpServers: { my_tool: { command: 'a' } } });
+    expect(() =>
+      applyServerOperation(
+        conflictConfig,
+        'json',
+        'pi',
+        {},
+        {
+          op: 'upsert',
+          server: { name: 'my-tool', transport: 'stdio', command: 'b', enabled: true },
+        },
+      ),
+    ).toThrow(/already exists/);
+    expect(() =>
+      applyServerOperation(
+        conflictConfig,
+        'json',
+        'pi',
+        {},
+        {
+          op: 'upsert',
+          server: { name: 'bad name', transport: 'stdio', command: 'b', enabled: true },
+        },
+      ),
+    ).toThrow(/names may only/);
+    expect(() =>
+      applyServerOperation(
+        '{}',
+        'json',
+        'pi',
+        {},
+        {
+          op: 'upsert',
+          server: {
+            name: 'legacy',
+            transport: 'sse',
+            url: 'https://example.com/sse',
+            enabled: true,
+          },
+        },
+      ),
+    ).toThrow(/SSE/);
+  });
+});
+
+describe('Hermes dialect', () => {
+  it('is preferred-only and reads YAML stdio, HTTP and extras', () => {
+    const { parsed } = parseContent(
+      [
+        'mcp_servers:',
+        '  docs:',
+        '    command: npx',
+        '    args:',
+        '      - "-y"',
+        '      - docs-mcp',
+        '    env:',
+        '      TOKEN: x',
+        '    timeout: 30',
+        '    tools: [search, fetch]',
+        '  api:',
+        '    url: https://example.com/mcp',
+        '    headers:',
+        '      Authorization: Bearer x',
+        '    auth: secret',
+        '    enabled: false',
+        '  legacy:',
+        '    url: https://example.com/sse',
+        '',
+      ].join('\n'),
+      'yaml',
+    );
+
+    expect(extractMcp(parsed).dialect).toBe('codex');
+    const { dialect, servers, canToggleServers } = extractMcp(parsed, 'hermes');
+    expect(dialect).toBe('hermes');
+    expect(canToggleServers).toBe(true);
+    expect(servers.map((s) => [s.name, s.transport, s.enabled])).toEqual([
+      ['docs', 'stdio', true],
+      ['api', 'http', false],
+      ['legacy', 'http', true],
+    ]);
+    expect(servers[0]).toMatchObject({
+      command: 'npx',
+      args: ['-y', 'docs-mcp'],
+      env: { TOKEN: 'x' },
+      raw: { timeout: 30, tools: ['search', 'fetch'] },
+    });
+    expect(servers[1]).toMatchObject({
+      url: 'https://example.com/mcp',
+      headers: { Authorization: 'Bearer x' },
+      raw: { auth: 'secret' },
+    });
+  });
+
+  it('round-trips extras, uses headers (not http_headers), toggles and rejects SSE', () => {
+    const original = [
+      'model: keep',
+      'mcp_servers:',
+      '  api:',
+      '    url: https://old.example/mcp',
+      '    headers:',
+      '      Authorization: Bearer old',
+      '    timeout: 30',
+      '    tools:',
+      '      - search',
+      '    auth: secret',
+      '    extra: keep',
+      '    enabled: false',
+      '',
+    ].join('\n');
+
+    const updated = applyServerOperation(
+      original,
+      'yaml',
+      'hermes',
+      {},
+      {
+        op: 'upsert',
+        originalName: 'api',
+        server: {
+          name: 'api',
+          transport: 'http',
+          url: 'https://new.example/mcp',
+          headers: { Authorization: 'Bearer new' },
+          enabled: true,
+        },
+      },
+    );
+    const parsedUpdated = parseContent(updated, 'yaml').parsed as {
+      model?: string;
+      mcp_servers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedUpdated.model).toBe('keep');
+    expect(parsedUpdated.mcp_servers?.api).toEqual({
+      url: 'https://new.example/mcp',
+      headers: { Authorization: 'Bearer new' },
+      timeout: 30,
+      tools: ['search'],
+      auth: 'secret',
+      extra: 'keep',
+    });
+    expect(updated).not.toContain('http_headers');
+
+    const disabled = applyServerOperation(
+      updated,
+      'yaml',
+      'hermes',
+      {},
+      { op: 'toggle', name: 'api', enabled: false },
+    );
+    const parsedDisabled = parseContent(disabled, 'yaml').parsed as {
+      mcp_servers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedDisabled.mcp_servers?.api).toMatchObject({
+      enabled: false,
+      timeout: 30,
+      auth: 'secret',
+    });
+    expect(parsedDisabled.mcp_servers?.api).not.toHaveProperty('disabled');
+
+    const added = applyServerOperation(
+      disabled,
+      'yaml',
+      'hermes',
+      {},
+      {
+        op: 'upsert',
+        server: {
+          name: 'docs',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['-y', 'docs-mcp'],
+          env: { TOKEN: 'x' },
+          enabled: true,
+        },
+      },
+    );
+    const parsedAdded = parseContent(added, 'yaml').parsed as {
+      mcp_servers?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsedAdded.mcp_servers?.docs).toEqual({
+      command: 'npx',
+      args: ['-y', 'docs-mcp'],
+      env: { TOKEN: 'x' },
+    });
+
+    expect(() =>
+      applyServerOperation(
+        'mcp_servers: {}\n',
+        'yaml',
+        'hermes',
+        {},
+        {
+          op: 'upsert',
+          server: {
+            name: 'legacy',
+            transport: 'sse',
+            url: 'https://example.com/sse',
+            enabled: true,
+          },
+        },
+      ),
+    ).toThrow(/SSE/);
+  });
+
+  it('validates malformed Hermes entries', () => {
+    expect(
+      validateConfig('mcp_servers:\n  docs:\n    command: npx\n', 'yaml', 'hermes').valid,
+    ).toBe(true);
+    expect(
+      validateConfig('mcp_servers:\n  - name: docs\n    command: npx\n', 'yaml', 'hermes').valid,
+    ).toBe(false);
+    expect(validateConfig('mcp_servers:\n  bad: null\n', 'yaml', 'hermes').valid).toBe(false);
+    expect(validateConfig('mcp_servers:\n  bad:\n    url: 123\n', 'yaml', 'hermes').valid).toBe(
+      false,
+    );
+    expect(validateConfig('mcp_servers:\n  bad:\n    command: 42\n', 'yaml', 'hermes').valid).toBe(
+      false,
+    );
+    expect(
+      validateConfig(
+        'mcp_servers:\n  api:\n    url: https://example.com/mcp\n    headers:\n      Authorization: Bearer x\n',
+        'yaml',
+        'hermes',
+      ).valid,
+    ).toBe(true);
+  });
+});
+
 describe('validateConfig', () => {
   it('rejects unparseable content and incomplete servers', () => {
     expect(validateConfig('{', 'json').valid).toBe(false);

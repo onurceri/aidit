@@ -1,87 +1,28 @@
-export interface ScanResult {
-  scannedAt: string;
-  workingDirectory: string;
-  homeDir: string;
-  os: 'macos' | 'linux' | 'windows-wsl';
-  agents: AgentResult[];
-  projectConfigs: ConfigResult[];
-  errors: ScanError[];
-}
+import type {
+  AgentResult,
+  ConfigFormat,
+  ConfigResult,
+  McpServer,
+  McpServerControl,
+  McpTransport,
+  ScanError,
+  ScanResult,
+  SkillFile,
+  SkillsDirResult,
+} from '../../../shared/scan.js';
 
-export interface AgentResult {
-  id: string;
-  label: string;
-  homepage?: string;
-  found: boolean;
-  configs: ConfigResult[];
-  skillsDirs: SkillsDirResult[];
-}
-
-export interface ConfigResult {
-  pathEntryId: string;
-  absolutePath: string;
-  scope: 'global' | 'project';
-  format: ConfigFormat;
-  raw: string;
-  parsed: object | null;
-  /** MCP layout of this file (e.g. 'mcp-servers', 'codex', 'opencode'), null if none. */
-  dialect: string | null;
-  canAddServers: boolean;
-  /** Whether servers in this file can be enabled/disabled without deleting them. */
-  canToggleServers: boolean;
-  mcpServers: McpServer[];
-  parseError: string | null;
-  lastModified: string;
-  sizeBytes: number;
-  firstSeenAt?: string;
-}
-
-export type ConfigFormat = 'json' | 'jsonc' | 'yaml' | 'toml';
-
-export interface McpServer {
-  name: string;
-  transport: 'stdio' | 'sse' | 'http' | 'unknown';
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  url?: string;
-  headers?: Record<string, string>;
-  enabled: boolean;
-  control: McpServerControl;
-  raw: object;
-}
-
-export interface McpServerControl {
-  dialect: string;
-  collectionPath: string;
-  canToggle: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
-}
-
-export interface SkillsDirResult {
-  absolutePath: string;
-  scope: 'global' | 'project';
-  agentId?: string | null;
-  agentLabel?: string;
-  skills: SkillFile[];
-}
-
-export interface SkillFile {
-  name: string;
-  description: string;
-  filename: string;
-  absolutePath: string;
-  sizeBytes: number;
-  lastModified: string;
-  previewLines: string[];
-}
-
-export interface ScanError {
-  pathEntryId?: string;
-  absolutePath?: string;
-  message: string;
-}
+export type {
+  AgentResult,
+  ConfigFormat,
+  ConfigResult,
+  McpServer,
+  McpServerControl,
+  McpTransport,
+  ScanError,
+  ScanResult,
+  SkillFile,
+  SkillsDirResult,
+};
 
 export interface SkillsResponse {
   global: SkillsDirResult[];
@@ -129,8 +70,15 @@ export interface PathRegistry {
 }
 
 export interface WsEvent {
-  event: 'config:changed' | 'scan:full' | 'scan:partial' | 'registry:updated';
+  event:
+    | 'config:changed'
+    | 'config:added'
+    | 'config:removed'
+    | 'scan:full'
+    | 'scan:partial'
+    | 'registry:updated';
   pathEntryId?: string;
+  absolutePath?: string;
 }
 
 // ── Auth token (`aidit start --token`) ──────────────────────────────
@@ -220,13 +168,34 @@ export function fetchPaths(): Promise<PathRegistry> {
 }
 
 /** Replaces a config file's whole content (raw editor). */
-export function patchConfig(id: string, content: string): Promise<ConfigResult> {
+export function patchConfig(
+  id: string,
+  content: string,
+  expectedLastModified?: string,
+  expectedAbsolutePath?: string,
+): Promise<ConfigResult> {
   return request<ConfigResult>(`/api/config/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({
+      content,
+      ...(expectedLastModified ? { expectedLastModified } : {}),
+      ...(expectedAbsolutePath ? { expectedAbsolutePath } : {}),
+    }),
   });
 }
+
+export interface ClaudeOAuthInput {
+  clientId?: string | null;
+  callbackPort?: number | null;
+}
+
+export interface OpencodeOAuthInput {
+  client_id?: string | null;
+  scope?: string | null;
+}
+
+export type ServerOAuthInput = ClaudeOAuthInput | OpencodeOAuthInput | false | null;
 
 /** A server as edited in the UI; the backend writes it in the agent's own format. */
 export interface ServerInput {
@@ -237,6 +206,8 @@ export interface ServerInput {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  /** Optional agent-specific OAuth config (Claude Code HTTP/SSE or opencode remote). */
+  oauth?: ServerOAuthInput;
   enabled: boolean;
 }
 
@@ -245,15 +216,24 @@ export type ServerOperation =
   | { op: 'delete'; name: string }
   | { op: 'toggle'; name: string; enabled: boolean };
 
-export function changeServer(id: string, operation: ServerOperation): Promise<ConfigResult> {
+export function changeServer(
+  id: string,
+  operation: ServerOperation,
+  expectedLastModified?: string,
+  expectedAbsolutePath?: string,
+): Promise<ConfigResult> {
   return request<ConfigResult>(`/api/config/${id}/servers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(operation),
+    body: JSON.stringify({
+      ...operation,
+      ...(expectedLastModified ? { expectedLastModified } : {}),
+      ...(expectedAbsolutePath ? { expectedAbsolutePath } : {}),
+    }),
   });
 }
 
-/** Converts a scanned server into an input for another config, if it is portable. */
+/** Converts a scanned server into an input for another config, if it is portable. OAuth is not synced. */
 export function toServerInput(server: McpServer): ServerInput | null {
   if (server.transport === 'unknown' || !server.control.canEdit) return null;
   return {

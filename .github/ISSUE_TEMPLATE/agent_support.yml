@@ -1,7 +1,7 @@
 name: Agent support
 description: Ask aidit to support a new AI agent, or fix paths for an existing one
 title: '[agent] '
-labels: [agent-support]
+labels: [enhancement]
 body:
   - type: markdown
     attributes:

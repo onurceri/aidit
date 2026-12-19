@@ -14,6 +14,7 @@ home="$dir/home"
 
 echo "Demo home: $home"
 cd "$home/projects/acme-web"
+unset AIDIT_DB_PATH
 HOME="$home" \
   XDG_CONFIG_HOME="$home/.config" \
   AIDIT_DATA_DIR="$home/.config/aidit" \

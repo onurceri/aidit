@@ -10,6 +10,8 @@ export function useWatcher(): WsContextValue {
   return context;
 }
 
+const CONFIG_CHANGE_EVENTS = ['config:changed', 'config:added', 'config:removed'];
+
 export function useConfigWatch(pathEntryId: string | undefined, onChanged: () => void) {
   const { subscribe, unsubscribe } = useWatcher();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -28,14 +30,19 @@ export function useConfigWatch(pathEntryId: string | undefined, onChanged: () =>
         clearTimeout(timerRef.current);
       }
       timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         onChangedRef.current();
       }, 300);
     };
 
-    subscribe('config:changed', handler);
+    for (const eventType of CONFIG_CHANGE_EVENTS) {
+      subscribe(eventType, handler);
+    }
 
     return () => {
-      unsubscribe('config:changed', handler);
+      for (const eventType of CONFIG_CHANGE_EVENTS) {
+        unsubscribe(eventType, handler);
+      }
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;

@@ -1,7 +1,8 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DATA_DIR } from '../dataDir.js';
+import { ensurePrivateDir, setPrivateFileMode } from '../privateFs.js';
 import { MIGRATIONS } from './migrations.js';
 
 type Params = object;
@@ -12,15 +13,37 @@ export interface Statement<P extends Params, R> {
   all(params?: P): R[];
 }
 
+function secureDatabaseFiles(location: string): void {
+  if (location === ':memory:') return;
+  setPrivateFileMode(location);
+  setPrivateFileMode(`${location}-wal`);
+  setPrivateFileMode(`${location}-shm`);
+}
+
 function openDatabase(): DatabaseSync {
   const location = process.env.AIDIT_DB_PATH ?? join(DATA_DIR, 'aidit.db');
+  ensurePrivateDir(DATA_DIR);
   if (location !== ':memory:') {
-    mkdirSync(DATA_DIR, { recursive: true });
+    const dbDir = dirname(location);
+    if (dbDir !== DATA_DIR && !existsSync(dbDir)) {
+      mkdirSync(dbDir, { recursive: true, mode: 0o700 });
+    }
+    if (!existsSync(location)) {
+      try {
+        writeFileSync(location, '', { mode: 0o600, flag: 'wx' });
+      } catch (err) {
+        if (!(err && typeof err === 'object' && 'code' in err && err.code === 'EEXIST')) {
+          throw err;
+        }
+      }
+    }
+    setPrivateFileMode(location);
   }
   const database = new DatabaseSync(location);
   database.exec('PRAGMA journal_mode = WAL');
   database.exec('PRAGMA foreign_keys = ON');
   migrate(database);
+  secureDatabaseFiles(location);
   return database;
 }
 

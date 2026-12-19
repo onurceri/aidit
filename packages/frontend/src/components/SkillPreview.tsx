@@ -15,10 +15,9 @@ import {
   Maximize2,
   PenLine,
 } from 'lucide-react';
-import { fetchSkillFile, saveSkillFile } from '../api/client';
+import { fetchSkillFile } from '../api/client';
 import type { SkillFile } from '../api/client';
 import type { SkillsDirResult } from '../api/client';
-import { SkillEditor } from './SkillEditor';
 import { displayPath } from '../lib/paths';
 import { useToast } from '../context/ToastContext';
 import 'highlight.js/styles/github-dark-dimmed.css';
@@ -26,6 +25,12 @@ import 'highlight.js/styles/github-dark-dimmed.css';
 const REHYPE_PLUGINS = [rehypeHighlight];
 // GitHub-flavoured markdown: tables, task lists, strikethrough, autolinks.
 const REMARK_PLUGINS = [remarkGfm];
+// Never load remote images automatically; render their alt text instead.
+const MARKDOWN_COMPONENTS = {
+  img({ alt }: { alt?: string }) {
+    return alt ? <span>[{alt}]</span> : null;
+  },
+};
 const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
 
 function stripFrontmatter(markdown: string): string {
@@ -36,15 +41,24 @@ interface SkillPreviewProps {
   skill: SkillFile;
   group: SkillsDirResult;
   onClose?: () => void;
-  onSaved?: () => void;
+  onEdit?: () => void;
+  editLoading?: boolean;
+  /** Bump to re-fetch the file after an external save or restore. */
+  reloadKey?: number;
 }
 
-export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewProps) {
+export function SkillPreview({
+  skill,
+  group,
+  onClose,
+  onEdit,
+  editLoading = false,
+  reloadKey = 0,
+}: SkillPreviewProps) {
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewRaw, setViewRaw] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { addToast } = useToast();
 
@@ -57,7 +71,6 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
     setError(null);
     setContent(null);
     setViewRaw(false);
-    setEditing(false);
 
     fetchSkillFile(skill.absolutePath)
       .then((result) => {
@@ -73,7 +86,7 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
     return () => {
       cancelled = true;
     };
-  }, [skill.absolutePath]);
+  }, [skill.absolutePath, reloadKey]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -92,29 +105,6 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
       addToast('error', err instanceof Error ? err.message : 'Failed to copy path to clipboard');
     }
   }, [skill.absolutePath]);
-
-  const handleSave = useCallback(
-    async (newContent: string) => {
-      const result = await saveSkillFile(skill.absolutePath, newContent);
-      setContent(result.content);
-      setEditing(false);
-      onSaved?.();
-    },
-    [skill.absolutePath, onSaved],
-  );
-
-  if (editing && content !== null) {
-    return (
-      <div className="p-6 h-full flex flex-col">
-        <SkillEditor
-          filename={skill.filename}
-          initialContent={content}
-          onSave={handleSave}
-          onClose={() => setEditing(false)}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col min-h-full">
@@ -160,9 +150,18 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
                 Source
               </button>
             </div>
-            {writable && content !== null ? (
-              <button onClick={() => setEditing(true)} className="btn-secondary btn-sm">
-                <PenLine className="w-3.5 h-3.5" />
+            {writable && content !== null && onEdit ? (
+              <button
+                type="button"
+                onClick={onEdit}
+                disabled={editLoading}
+                className="btn-secondary btn-sm"
+              >
+                {editLoading ? (
+                  <Loader className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <PenLine className="w-3.5 h-3.5" />
+                )}
                 Edit
               </button>
             ) : null}
@@ -207,7 +206,11 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
 
           {renderedContent && !viewRaw ? (
             <article className="md-surface">
-              <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
+              <ReactMarkdown
+                remarkPlugins={REMARK_PLUGINS}
+                rehypePlugins={REHYPE_PLUGINS}
+                components={MARKDOWN_COMPONENTS}
+              >
                 {renderedContent}
               </ReactMarkdown>
             </article>
@@ -245,7 +248,11 @@ export function SkillPreview({ skill, group, onClose, onSaved }: SkillPreviewPro
                 </pre>
               ) : (
                 <article className="md-surface md-surface--lg">
-                  <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS}>
+                  <ReactMarkdown
+                    remarkPlugins={REMARK_PLUGINS}
+                    rehypePlugins={REHYPE_PLUGINS}
+                    components={MARKDOWN_COMPONENTS}
+                  >
                     {renderedContent ?? ''}
                   </ReactMarkdown>
                 </article>

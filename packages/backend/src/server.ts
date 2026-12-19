@@ -9,6 +9,7 @@ import skillsRouter from './routes/skills.js';
 import pathsRouter from './routes/paths.js';
 import backupsRouter from './routes/backups.js';
 import settingsRouter from './routes/settings.js';
+import diagnosticsRouter from './routes/diagnostics.js';
 import { ensureBackupBaseDir } from './writer/index.js';
 import { devCors, requestGuard, securityHeaders, tokenGuard } from './security.js';
 
@@ -52,6 +53,7 @@ export function createServer(options: ServerOptions = {}): {
   app.use('/api/paths', pathsRouter);
   app.use('/api/backups', backupsRouter);
   app.use('/api/settings', settingsRouter);
+  app.use('/api/diagnostics', diagnosticsRouter);
 
   if (isProduction && options.frontendDistPath) {
     const distPath = options.frontendDistPath;

@@ -25,13 +25,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -65,4 +67,72 @@ jobs:
 
       - name: Package contents
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
-        run: npm pack --dry-run
+        run: |
+          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/pack-dry-run.json"
+          node scripts/check-package.mjs "$RUNNER_TEMP/pack-dry-run.json"
+
+  pack-smoke:
+    name: Packed CLI smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pack package
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP/pack" > "$RUNNER_TEMP/pack.json"
+          node scripts/check-package.mjs "$RUNNER_TEMP/pack.json"
+
+      - name: Install packed CLI in isolation
+        run: |
+          TARBALL=$(ls "$RUNNER_TEMP"/pack/aidit-*.tgz)
+          mkdir -p "$RUNNER_TEMP/isolated"
+          cd "$RUNNER_TEMP/isolated"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$TARBALL"
+
+      - name: Smoke test installed CLI
+        env:
+          AIDIT_DATA_DIR: ${{ runner.temp }}/aidit-packed
+        run: |
+          cd "$RUNNER_TEMP/isolated"
+          ./node_modules/.bin/aidit --help
+          ./node_modules/.bin/aidit --version
+          ./node_modules/.bin/aidit scan > "$RUNNER_TEMP/scan-packed.json"
+          node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); if (!Array.isArray(r.agents)) process.exit(1)" "$RUNNER_TEMP/scan-packed.json"
+
+      - name: Smoke test installed server
+        env:
+          AIDIT_DATA_DIR: ${{ runner.temp }}/aidit-packed
+        run: |
+          cd "$RUNNER_TEMP/isolated"
+          PORT=$(node -e "const net=require('net'); const s=net.createServer(); s.listen(0,'127.0.0.1',()=>{console.log(s.address().port); s.close();});")
+          ./node_modules/.bin/aidit start --no-open --port "$PORT" > "$RUNNER_TEMP/aidit-start.log" 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --silent --fail "http://127.0.0.1:$PORT/health" > /dev/null; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          cat "$RUNNER_TEMP/aidit-start.log"
+          exit 1

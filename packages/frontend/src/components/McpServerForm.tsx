@@ -1,15 +1,27 @@
-import { useState, useEffect } from 'react';
-import { Plus, X, Loader } from 'lucide-react';
-import type { McpServer, ServerInput } from '../api/client';
+import { useState, useEffect, useRef } from 'react';
+import { Plus, X, Loader, Eye, EyeOff } from 'lucide-react';
+import type { McpServer, ServerInput, ServerOAuthInput } from '../api/client';
+
+interface KeyValue {
+  key: string;
+  value: string;
+}
 
 interface FormData {
   name: string;
   transport: 'stdio' | 'sse' | 'http';
   command: string;
   args: string[];
-  env: { key: string; value: string }[];
+  env: KeyValue[];
   url: string;
   headers?: Record<string, string>;
+  /** Editable header rows. Kept alongside `headers` for backwards compatibility. */
+  headerEntries?: KeyValue[];
+  oauthClientId: string;
+  oauthCallbackPort: string;
+  opencodeOAuthMode: 'default' | 'disabled' | 'custom';
+  opencodeOAuthClientId: string;
+  opencodeOAuthScope: string;
   enabled: boolean;
 }
 
@@ -20,12 +32,23 @@ interface FieldError {
 
 interface McpServerFormProps {
   server: McpServer | null;
+  /** Owning agent id; enables agent-specific OAuth controls when supported. */
+  agentId?: string | null;
   saving?: boolean;
   apiErrors?: FieldError[] | null;
   onSave: (data: FormData) => void;
   onCancel: () => void;
   /** Whether the target config has an enable/disable flag. */
   canToggle?: boolean;
+  /** Called when the form transitions between clean and dirty. */
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+const SECRET_KEY_RE =
+  /(secret|token|password|passwd|passphrase|api[-_]?key|apikey|authorization|cookie|credential|private[-_]?key|access[-_]?key|bearer|session)/i;
+
+function isSensitiveKey(key: string): boolean {
+  return SECRET_KEY_RE.test(key);
 }
 
 function emptyForm(): FormData {
@@ -36,12 +59,30 @@ function emptyForm(): FormData {
     args: [],
     env: [],
     url: '',
+    headers: {},
+    headerEntries: [],
+    oauthClientId: '',
+    oauthCallbackPort: '',
+    opencodeOAuthMode: 'default',
+    opencodeOAuthClientId: '',
+    opencodeOAuthScope: '',
     enabled: true,
   };
 }
 
 function serverToForm(server: McpServer): FormData {
   const env = server.env ? Object.entries(server.env).map(([key, value]) => ({ key, value })) : [];
+  const headerEntries = server.headers
+    ? Object.entries(server.headers).map(([key, value]) => ({ key, value }))
+    : [];
+  const raw = (server.raw ?? {}) as Record<string, unknown>;
+  const rawOAuth = raw.oauth;
+  const oauthRecord =
+    rawOAuth && typeof rawOAuth === 'object' && !Array.isArray(rawOAuth)
+      ? (rawOAuth as Record<string, unknown>)
+      : undefined;
+  const opencodeOAuthMode: FormData['opencodeOAuthMode'] =
+    rawOAuth === false ? 'disabled' : oauthRecord ? 'custom' : 'default';
   return {
     name: server.name,
     transport: server.transport === 'unknown' ? 'stdio' : server.transport,
@@ -49,45 +90,153 @@ function serverToForm(server: McpServer): FormData {
     args: server.args ?? [],
     url: server.url ?? '',
     headers: server.headers,
+    headerEntries,
+    oauthClientId: typeof oauthRecord?.clientId === 'string' ? oauthRecord.clientId : '',
+    oauthCallbackPort:
+      typeof oauthRecord?.callbackPort === 'number' ? String(oauthRecord.callbackPort) : '',
+    opencodeOAuthMode,
+    opencodeOAuthClientId: typeof oauthRecord?.client_id === 'string' ? oauthRecord.client_id : '',
+    opencodeOAuthScope: typeof oauthRecord?.scope === 'string' ? oauthRecord.scope : '',
     enabled: server.enabled,
     env,
   };
 }
 
-function formToServerInput(data: FormData): ServerInput {
+function parseCallbackPort(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const port = Number(trimmed);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+}
+
+function formToServerInput(data: FormData, agentId?: string | null): ServerInput {
   const env: Record<string, string> = {};
   for (const { key, value } of data.env) {
     if (key.trim()) env[key.trim()] = value;
   }
+  const headers: Record<string, string> = {};
+  if (data.headerEntries) {
+    for (const { key, value } of data.headerEntries) {
+      if (key.trim()) headers[key.trim()] = value;
+    }
+  } else if (data.headers) {
+    for (const [key, value] of Object.entries(data.headers)) {
+      if (key.trim()) headers[key.trim()] = value;
+    }
+  }
   const base = { name: data.name.trim(), transport: data.transport, enabled: data.enabled };
-  return data.transport === 'stdio'
-    ? {
-        ...base,
-        command: data.command.trim(),
-        args: data.args.filter((a) => a.trim()),
-        env,
-      }
-    : { ...base, url: data.url.trim(), headers: data.headers, env };
+  const server: ServerInput =
+    data.transport === 'stdio'
+      ? {
+          ...base,
+          command: data.command.trim(),
+          args: data.args.filter((a) => a.trim()),
+          env,
+        }
+      : {
+          ...base,
+          url: data.url.trim(),
+          headers: Object.keys(headers).length > 0 ? headers : undefined,
+          env,
+        };
+  if (data.transport !== 'stdio' && agentId === 'claude-code') {
+    const oauth: ServerOAuthInput = {
+      clientId: data.oauthClientId.trim() || null,
+      callbackPort: parseCallbackPort(data.oauthCallbackPort),
+    };
+    server.oauth = oauth;
+  } else if (data.transport !== 'stdio' && agentId === 'opencode') {
+    if (data.opencodeOAuthMode === 'disabled') {
+      server.oauth = false;
+    } else if (data.opencodeOAuthMode === 'default') {
+      server.oauth = null;
+    } else {
+      server.oauth = {
+        client_id: data.opencodeOAuthClientId.trim() || null,
+        scope: data.opencodeOAuthScope.trim() || null,
+      };
+    }
+  }
+  return server;
 }
 
 export type { FormData };
 export { formToServerInput, serverToForm, emptyForm };
 
+function SecretValueInput({
+  value,
+  onChange,
+  secret,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  secret: boolean;
+  placeholder?: string;
+  className?: string;
+}) {
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    if (!secret) setRevealed(false);
+  }, [secret]);
+
+  return (
+    <div className="relative flex-1 min-w-0">
+      <input
+        type={secret && !revealed ? 'password' : 'text'}
+        className={`${className ?? 'input font-mono'} pr-8`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={secret && !revealed ? '••••••' : placeholder}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {secret ? (
+        <button
+          type="button"
+          onClick={() => setRevealed((v) => !v)}
+          className="absolute right-1 top-1/2 -translate-y-1/2 btn-icon"
+          aria-label={revealed ? 'Hide value' : 'Show value'}
+          title={revealed ? 'Hide value' : 'Show value'}
+        >
+          {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function McpServerForm({
   server,
+  agentId,
   saving,
   apiErrors,
   onSave,
   onCancel,
   canToggle = true,
+  onDirtyChange,
 }: McpServerFormProps) {
-  const [data, setData] = useState<FormData>(server ? serverToForm(server) : emptyForm());
+  const [data, setData] = useState<FormData>(() => (server ? serverToForm(server) : emptyForm()));
+  const [baseline, setBaseline] = useState<string>(() =>
+    JSON.stringify(server ? serverToForm(server) : emptyForm()),
+  );
   const [touched, setTouched] = useState<Set<string>>(new Set());
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
 
   useEffect(() => {
-    setData(server ? serverToForm(server) : emptyForm());
+    const next = server ? serverToForm(server) : emptyForm();
+    setData(next);
+    setBaseline(JSON.stringify(next));
     setTouched(new Set());
   }, [server]);
+
+  const dirty = JSON.stringify(data) !== baseline;
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty);
+  }, [dirty]);
 
   const isCreate = !server;
 
@@ -105,6 +254,17 @@ export function McpServerForm({
   }
   if ((data.transport === 'sse' || data.transport === 'http') && !data.url.trim()) {
     clientErrors.push({ field: 'url', message: `URL is required for ${data.transport} transport` });
+  }
+  if (
+    agentId === 'claude-code' &&
+    data.transport !== 'stdio' &&
+    data.oauthCallbackPort.trim() !== '' &&
+    parseCallbackPort(data.oauthCallbackPort) === null
+  ) {
+    clientErrors.push({
+      field: 'oauthCallbackPort',
+      message: 'Callback port must be an integer between 1 and 65535',
+    });
   }
 
   const allErrors = [...clientErrors];
@@ -146,6 +306,26 @@ export function McpServerForm({
     setData((prev) => ({
       ...prev,
       env: prev.env.map((e, i) => (i === index ? { ...e, [field]: val } : e)),
+    }));
+  }
+  function addHeader() {
+    setData((prev) => ({
+      ...prev,
+      headerEntries: [...(prev.headerEntries ?? []), { key: '', value: '' }],
+    }));
+  }
+  function removeHeader(index: number) {
+    setData((prev) => ({
+      ...prev,
+      headerEntries: (prev.headerEntries ?? []).filter((_, i) => i !== index),
+    }));
+  }
+  function updateHeader(index: number, field: 'key' | 'value', val: string) {
+    setData((prev) => ({
+      ...prev,
+      headerEntries: (prev.headerEntries ?? []).map((h, i) =>
+        i === index ? { ...h, [field]: val } : h,
+      ),
     }));
   }
 
@@ -222,6 +402,139 @@ export function McpServerForm({
           </div>
         ) : null}
 
+        {agentId === 'claude-code' && data.transport !== 'stdio' ? (
+          <div>
+            <label className="label">OAuth (Claude Code)</label>
+            <div className="space-y-2">
+              <div>
+                <label className="helper">Client ID</label>
+                <input
+                  type="text"
+                  className={`${inputClass('oauthClientId')} font-mono`}
+                  value={data.oauthClientId}
+                  onChange={(e) => update('oauthClientId', e.target.value)}
+                  placeholder="OAuth client ID"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <div>
+                <label className="helper">Callback port</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={65535}
+                  step={1}
+                  className={`${inputClass('oauthCallbackPort')} font-mono`}
+                  value={data.oauthCallbackPort}
+                  onChange={(e) => update('oauthCallbackPort', e.target.value)}
+                  placeholder="1-65535"
+                />
+                {hasError('oauthCallbackPort') ? (
+                  <p className="helper text-fg">{getError('oauthCallbackPort')}</p>
+                ) : null}
+              </div>
+            </div>
+            <p className="helper">Optional OAuth settings for HTTP/SSE. Leave blank to clear.</p>
+          </div>
+        ) : null}
+
+        {agentId === 'opencode' && data.transport !== 'stdio' ? (
+          <div>
+            <label className="label">OAuth (opencode)</label>
+            <div className="flex gap-1 p-0.5 rounded-md border border-border bg-surface-2 w-fit">
+              {(['default', 'disabled', 'custom'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => update('opencodeOAuthMode', mode)}
+                  className={`h-7 px-3 rounded text-xs font-medium transition-colors ${
+                    data.opencodeOAuthMode === mode
+                      ? 'bg-surface text-fg'
+                      : 'text-fg-2 hover:text-fg'
+                  }`}
+                >
+                  {mode === 'default' ? 'Default' : mode === 'disabled' ? 'Disabled' : 'Custom'}
+                </button>
+              ))}
+            </div>
+            {data.opencodeOAuthMode === 'custom' ? (
+              <div className="mt-2 space-y-2">
+                <div>
+                  <label className="helper">Client ID</label>
+                  <input
+                    type="text"
+                    className={`${inputClass('opencodeOAuthClientId')} font-mono`}
+                    value={data.opencodeOAuthClientId}
+                    onChange={(e) => update('opencodeOAuthClientId', e.target.value)}
+                    placeholder="client_id"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+                <div>
+                  <label className="helper">Scope</label>
+                  <input
+                    type="text"
+                    className={`${inputClass('opencodeOAuthScope')} font-mono`}
+                    value={data.opencodeOAuthScope}
+                    onChange={(e) => update('opencodeOAuthScope', e.target.value)}
+                    placeholder="scope"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
+            ) : null}
+            <p className="helper">
+              Default removes the oauth field; Disabled writes oauth: false. Do not enter secrets.
+            </p>
+          </div>
+        ) : null}
+
+        {data.transport === 'sse' || data.transport === 'http' ? (
+          <div>
+            <label className="label">Headers</label>
+            <div className="space-y-2">
+              {(data.headerEntries ?? []).map((header, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    className="input w-40 font-mono"
+                    value={header.key}
+                    onChange={(e) => updateHeader(i, 'key', e.target.value)}
+                    placeholder="Authorization"
+                  />
+                  <span className="text-fg-2 text-sm">=</span>
+                  <SecretValueInput
+                    value={header.value}
+                    onChange={(val) => updateHeader(i, 'value', val)}
+                    secret={isSensitiveKey(header.key)}
+                    placeholder="value"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeHeader(i)}
+                    className="btn-icon"
+                    aria-label="Remove header"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={addHeader}
+              className="mt-2 flex items-center gap-1 text-xs text-fg-2 hover:text-fg"
+            >
+              <Plus className="w-3 h-3" />
+              Add header
+            </button>
+          </div>
+        ) : null}
+
         {data.transport === 'stdio' ? (
           <div>
             <label className="label">Arguments</label>
@@ -270,11 +583,10 @@ export function McpServerForm({
                   placeholder="KEY"
                 />
                 <span className="text-fg-2 text-sm">=</span>
-                <input
-                  type="text"
-                  className="input flex-1 font-mono"
+                <SecretValueInput
                   value={env.value}
-                  onChange={(e) => updateEnv(i, 'value', e.target.value)}
+                  onChange={(val) => updateEnv(i, 'value', val)}
+                  secret={isSensitiveKey(env.key)}
                   placeholder="value"
                 />
                 <button

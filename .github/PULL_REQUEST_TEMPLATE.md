@@ -32,10 +32,10 @@
 - [ ] Tests added or updated where it makes sense
 - [ ] `CHANGELOG.md` updated under `[Unreleased]` for user-facing changes
 - [ ] README / CONTRIBUTING updated if behavior or setup changed
-- [ ] Agent support: paths link to vendor docs, catalog entry in `registry/agents.ts`, icon in `frontend/src/lib/icons.ts`, README table updated
+- [ ] Agent support includes vendor docs links, catalog entry with vendor homepage and dialect in `registry/agents.ts`, paths in `registry/builtins.ts`, icon in `frontend/src/lib/icons.ts`, README table updated
 - [ ] No new outbound network calls or telemetry
 - [ ] New dependencies (if any) are justified below
 
 ## Screenshots
 
-<!-- Before/after for UI changes. -->
+<!-- Before/after for UI changes. Use demo data from scripts/demo/run.sh, never real configs or secrets. -->

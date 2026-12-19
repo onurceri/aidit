@@ -1,5 +1,6 @@
 import {
   canToggle,
+  collectionStatus,
   resolveDialect,
   getCollection,
   toMcpServer,
@@ -26,26 +27,39 @@ export function extractMcp(
   preferred?: DialectId | null,
   options: DialectOptions = {},
 ): McpExtraction {
-  const root = (
-    parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  ) as Raw;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { dialect: null, canAddServers: false, canToggleServers: false, servers: [] };
+  }
+  const root = parsed as Raw;
   const resolved = resolveDialect(root, preferred);
   if (!resolved) {
     return { dialect: null, canAddServers: false, canToggleServers: false, servers: [] };
   }
 
-  const collection = getCollection(root, resolved.path);
+  const status = collectionStatus(root, resolved.dialect, resolved.path);
+  if (status === 'incompatible') {
+    return {
+      dialect: resolved.dialect.id,
+      canAddServers: false,
+      canToggleServers: false,
+      servers: [],
+    };
+  }
+  const collection = status === 'present' ? getCollection(root, resolved.path) : undefined;
   const servers: McpServer[] = [];
 
   if (resolved.dialect.shape === 'array' && Array.isArray(collection)) {
-    collection.forEach((entry, index) => {
+    const seen = new Set<string>();
+    collection.forEach((entry) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
       const raw = entry as Raw;
-      const name = typeof raw.name === 'string' && raw.name ? raw.name : `server-${index + 1}`;
-      servers.push(toMcpServer(name, raw, root, resolved, options));
+      if (typeof raw.name !== 'string' || !raw.name.trim() || seen.has(raw.name)) return;
+      seen.add(raw.name);
+      servers.push(toMcpServer(raw.name, raw, root, resolved, options));
     });
   } else if (collection && typeof collection === 'object' && !Array.isArray(collection)) {
     for (const [name, entry] of Object.entries(collection as Raw)) {
+      if (!name.trim()) continue;
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
       servers.push(toMcpServer(name, entry as Raw, root, resolved, options));
     }

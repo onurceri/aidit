@@ -30,6 +30,11 @@ import {
   Moon,
   Compass,
   Gauge,
+  Pi,
+  Bot,
+  SquareTerminal,
+  MessageSquare,
+  PawPrint,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -65,6 +70,11 @@ export const AGENT_ICON_MAP: Record<string, LucideIcon> = {
   grok: Cpu,
   trae: Compass,
   'lm-studio': Boxes,
+  pi: Pi,
+  hermes: Bot,
+  qoder: SquareTerminal,
+  codebuddy: MessageSquare,
+  openclaw: PawPrint,
   'agent-skills': FolderTree,
 };
 

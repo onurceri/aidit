@@ -1,5 +1,5 @@
 name: Question
-description: Ask a question about how aidit works (consider Discussions first)
+description: Ask a question about how aidit works
 title: '[question] '
 labels: [question]
 body:

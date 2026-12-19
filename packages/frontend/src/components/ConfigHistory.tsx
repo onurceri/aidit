@@ -36,6 +36,30 @@ interface ConfigHistoryProps {
 
 type ViewState = 'timeline' | 'detail' | 'diff';
 
+const SECRET_KEY_RE =
+  /(secret|token|password|passwd|passphrase|api[-_]?key|apikey|authorization|cookie|credential|private[-_]?key|access[-_]?key|bearer|session)/i;
+
+function isSecretKey(key: string): boolean {
+  return SECRET_KEY_RE.test(key.replace(/^["']|["']$/g, ''));
+}
+
+/** Best-effort redaction for JSON/YAML/TOML-ish config text shown in history. */
+function maskSecretsInText(text: string): string {
+  if (!text) return text;
+  const assignment =
+    /((?:"[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_.-]+)\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s,}\]#]+)/g;
+  return text
+    .split('\n')
+    .map((line) =>
+      line.replace(assignment, (match, prefix: string) => {
+        const keyMatch = /^(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_.-]+))/.exec(prefix.trimStart());
+        const key = keyMatch?.[1] ?? keyMatch?.[2] ?? keyMatch?.[3] ?? '';
+        return isSecretKey(key) ? `${prefix}"••••••"` : match;
+      }),
+    )
+    .join('\n');
+}
+
 function triggerLabel(trigger: WriteLogHistoryEntry['trigger']): string {
   switch (trigger) {
     case 'user_form':
@@ -192,8 +216,8 @@ export function ConfigHistory({
       const isAFirst = a.writtenAt < b.writtenAt;
 
       setDiffData({
-        oldStr: isAFirst ? a.contentAfter : b.contentAfter,
-        newStr: isAFirst ? b.contentAfter : a.contentAfter,
+        oldStr: maskSecretsInText(isAFirst ? a.contentAfter : b.contentAfter),
+        newStr: maskSecretsInText(isAFirst ? b.contentAfter : a.contentAfter),
         oldLabel: isAFirst ? `${aTime} (older)` : `${bTime} (older)`,
         newLabel: isAFirst ? `${bTime} (newer)` : `${aTime} (newer)`,
       });
@@ -321,7 +345,9 @@ export function ConfigHistory({
                             </span>
                           </div>
                           <p className="text-xs text-fg-2 font-mono truncate">
-                            {entry.contentAfterPreview || '\u00a0'}
+                            {entry.contentAfterPreview
+                              ? maskSecretsInText(entry.contentAfterPreview)
+                              : '\u00a0'}
                           </p>
                         </button>
                         <button
@@ -366,14 +392,20 @@ export function ConfigHistory({
               <div>
                 <h4 className="text-xs font-medium text-fg-2 mb-2">Before</h4>
                 <div className="card overflow-hidden">
-                  <JsonEditor content={detailEntry.contentBefore || ''} readOnly={true} />
+                  <JsonEditor
+                    content={maskSecretsInText(detailEntry.contentBefore || '')}
+                    readOnly={true}
+                  />
                 </div>
               </div>
 
               <div>
                 <h4 className="text-xs font-medium text-fg-2 mb-2">After</h4>
                 <div className="card overflow-hidden">
-                  <JsonEditor content={detailEntry.contentAfter} readOnly={true} />
+                  <JsonEditor
+                    content={maskSecretsInText(detailEntry.contentAfter)}
+                    readOnly={true}
+                  />
                 </div>
               </div>
 

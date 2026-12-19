@@ -11,10 +11,14 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  PenLine,
+  History,
+  X,
 } from 'lucide-react';
 import {
   fetchSkills,
-  saveSkillFile,
+  getAuthToken,
   type SkillsResponse,
   type SkillsDirResult,
   type SkillFile,
@@ -22,11 +26,126 @@ import {
 import { useWatcher } from '../hooks/useWatcher';
 import { getAgentIcon } from '../lib/icons';
 import { SkillPreview } from '../components/SkillPreview';
-import { SkillEditor } from '../components/SkillEditor';
+import {
+  SkillEditor,
+  type SkillSaveOptions,
+  type SkillSaveResult,
+} from '../components/SkillEditor';
 import { displayPath } from '../lib/paths';
 import { Page, SplitView, EmptyState } from '../components/Layout';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { useToast } from '../context/ToastContext';
 
 type Scope = 'global' | 'project';
+
+interface ProjectDestination {
+  id: string;
+  label: string;
+  path: string;
+  scope: 'global' | 'project';
+  writable: boolean;
+  exists: boolean;
+}
+
+interface SkillFileSnapshot {
+  path: string;
+  content: string;
+  lastModified: string;
+  contentHash: string;
+  scope?: 'global' | 'project';
+  writable?: boolean;
+}
+
+interface CopyPreviewResponse {
+  source: {
+    path: string;
+    scope: 'global' | 'project';
+    name: string;
+    description: string;
+    suggestedSlug: string;
+    content: string;
+    lastModified: string | null;
+    contentHash: string | null;
+  };
+  destination: {
+    path: string;
+    directory: string;
+    scope: 'global' | 'project';
+    slug: string;
+    writable: boolean;
+    exists: boolean;
+    content: string | null;
+    lastModified: string | null;
+    contentHash: string | null;
+  };
+  conflict: boolean;
+  content: string;
+}
+
+interface CopyResult {
+  path: string;
+  content: string;
+  lastModified: string;
+  contentHash: string;
+}
+
+class SkillRequestError extends Error {
+  status: number;
+  current?: { content?: string };
+
+  constructor(status: number, message: string, current?: { content?: string }) {
+    super(message);
+    this.name = 'SkillRequestError';
+    this.status = status;
+    this.current = current;
+  }
+}
+
+async function skillsRequest<T>(url: string, options?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const headers = new Headers(options?.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(url, { ...options, headers });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const currentRaw = body.current;
+    const current =
+      currentRaw &&
+      typeof currentRaw === 'object' &&
+      typeof (currentRaw as Record<string, unknown>).content === 'string'
+        ? { content: (currentRaw as { content: string }).content }
+        : undefined;
+    throw new SkillRequestError(
+      res.status,
+      typeof body.message === 'string' ? body.message : res.statusText || 'Request failed',
+      current,
+    );
+  }
+  return res.json() as Promise<T>;
+}
+
+function isConflictError(err: unknown): err is SkillRequestError {
+  return (
+    err instanceof SkillRequestError &&
+    err.status === 409 &&
+    typeof err.current?.content === 'string'
+  );
+}
+
+function sanitizeSlugInput(value: string): string {
+  return value
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, 128);
+}
+
+function defaultSlugForSkill(skill: SkillFile): string {
+  const parts = skill.absolutePath.replace(/\\/g, '/').split('/');
+  const raw =
+    parts[parts.length - 1] === 'SKILL.md' ? (parts[parts.length - 2] ?? skill.name) : skill.name;
+  return sanitizeSlugInput(raw) || 'skill';
+}
 
 function groupTitle(group: SkillsDirResult): string {
   if (group.agentLabel) return group.agentLabel;
@@ -58,6 +177,15 @@ function newSkillTemplate(name: string): string {
   return `---\nname: ${name}\ndescription: What this skill does and when the agent should use it.\n---\n\n# ${name}\n\n## Instructions\n\n`;
 }
 
+interface SafeEditorSession {
+  skill: SkillFile;
+  group: SkillsDirResult;
+  content: string;
+  lastModified: string;
+  contentHash: string;
+  backupsOpen: boolean;
+}
+
 export function Skills() {
   const [data, setData] = useState<SkillsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,6 +197,26 @@ export function Skills() {
   const [savedCollapsed, setCollapsed] = useState<Set<string> | null>(loadCollapsed);
   const didInitScope = useRef(false);
   const { subscribe, unsubscribe } = useWatcher();
+  const { addToast } = useToast();
+
+  const [destinations, setDestinations] = useState<ProjectDestination[]>([]);
+  const [openingEditorPath, setOpeningEditorPath] = useState<string | null>(null);
+  const [editorSession, setEditorSession] = useState<SafeEditorSession | null>(null);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [discardEditorOpen, setDiscardEditorOpen] = useState(false);
+  const [newSkillDirty, setNewSkillDirty] = useState(false);
+  const [pendingNewAction, setPendingNewAction] = useState<(() => void) | null>(null);
+  const [previewRevision, setPreviewRevision] = useState(0);
+
+  const [copySource, setCopySource] = useState<{ skill: SkillFile; group: SkillsDirResult } | null>(
+    null,
+  );
+  const [copyDestDir, setCopyDestDir] = useState('');
+  const [copyName, setCopyName] = useState('');
+  const [copyPreview, setCopyPreview] = useState<CopyPreviewResponse | null>(null);
+  const [copyLoading, setCopyLoading] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -90,6 +238,27 @@ export function Skills() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const loadDestinations = useCallback(async () => {
+    try {
+      const result = await skillsRequest<{
+        destinations: (ProjectDestination & { agentId?: string | null })[];
+      }>('/api/skills/destinations');
+      setDestinations(result.destinations.filter((d) => d.writable && d.scope === 'project'));
+    } catch {
+      /* destinations are only needed for copy; fail silently */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDestinations();
+  }, [loadDestinations]);
+
+  useEffect(() => {
+    const handler = () => void loadDestinations();
+    subscribe('registry:updated', handler);
+    return () => unsubscribe('registry:updated', handler);
+  }, [subscribe, unsubscribe, loadDestinations]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -140,9 +309,199 @@ export function Skills() {
     if (!selected && filtered[0]) setSelectedPath(filtered[0].skills[0].absolutePath);
   }, [selected, filtered]);
 
+  const runWithNewSkillGuard = useCallback(
+    (action: () => void) => {
+      if (newSkillDir && newSkillDirty) setPendingNewAction(() => action);
+      else action();
+    },
+    [newSkillDir, newSkillDirty],
+  );
+
   const select = (skill: SkillFile) => {
-    setSelectedPath(skill.absolutePath);
-    setNewSkillDir(null);
+    runWithNewSkillGuard(() => {
+      setSelectedPath(skill.absolutePath);
+      setNewSkillDir(null);
+    });
+  };
+
+  const closeEditor = useCallback(() => {
+    setEditorSession(null);
+    setEditorDirty(false);
+    setDiscardEditorOpen(false);
+  }, []);
+
+  const openSafeEditor = useCallback(
+    async (skill: SkillFile, group: SkillsDirResult, backupsOpen: boolean) => {
+      if (group.scope !== 'project') return;
+      setOpeningEditorPath(skill.absolutePath);
+      try {
+        const result = await skillsRequest<SkillFileSnapshot>(
+          `/api/skills/file?path=${encodeURIComponent(skill.absolutePath)}`,
+        );
+        setEditorDirty(false);
+        setDiscardEditorOpen(false);
+        setEditorSession({
+          skill,
+          group,
+          content: result.content,
+          lastModified: result.lastModified,
+          contentHash: result.contentHash,
+          backupsOpen,
+        });
+      } catch (err) {
+        addToast('error', err instanceof Error ? err.message : 'Failed to load skill file');
+      } finally {
+        setOpeningEditorPath(null);
+      }
+    },
+    [addToast],
+  );
+
+  const handleExistingSave = useCallback(
+    async (content: string, _filename?: string, options?: SkillSaveOptions) => {
+      if (!editorSession) throw new Error('No skill is open');
+      const body: Record<string, unknown> = {
+        path: editorSession.skill.absolutePath,
+        content,
+      };
+      if (!options?.force) {
+        if (options?.expectedLastModified !== undefined) {
+          body.expectedLastModified = options.expectedLastModified;
+        }
+        if (options?.expectedContentHash !== undefined) {
+          body.expectedContentHash = options.expectedContentHash;
+        }
+      }
+      const result = await skillsRequest<SkillFileSnapshot>('/api/skills/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setEditorSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              content: result.content,
+              lastModified: result.lastModified,
+              contentHash: result.contentHash,
+            }
+          : prev,
+      );
+      addToast('success', 'Skill saved');
+      setPreviewRevision((n) => n + 1);
+      await load();
+      return result as SkillSaveResult;
+    },
+    [editorSession, addToast, load],
+  );
+
+  const openCopy = (skill: SkillFile, group: SkillsDirResult) => {
+    const suggested = defaultSlugForSkill(skill);
+    const preferred =
+      group.scope === 'project'
+        ? (destinations.find((d) => d.path !== group.absolutePath) ?? destinations[0])
+        : destinations[0];
+    setCopySource({ skill, group });
+    setCopyName(suggested);
+    setCopyDestDir(preferred?.path ?? '');
+    setCopyPreview(null);
+    setCopyError(null);
+    // Refresh registered destinations so newly added (even empty) project dirs are reachable.
+    void loadDestinations();
+  };
+
+  useEffect(() => {
+    if (copySource && !copyDestDir && destinations.length > 0) {
+      setCopyDestDir(destinations[0].path);
+    }
+  }, [copySource, copyDestDir, destinations]);
+
+  // Load a live preview whenever the copy source, destination, or name changes.
+  useEffect(() => {
+    if (!copySource || !copyDestDir || !copyName.trim()) {
+      setCopyPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setCopyLoading(true);
+    setCopyError(null);
+    const timer = setTimeout(() => {
+      skillsRequest<CopyPreviewResponse>('/api/skills/copy/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourcePath: copySource.skill.absolutePath,
+          destinationDir: copyDestDir,
+          name: copyName.trim(),
+        }),
+      })
+        .then((result) => {
+          if (cancelled) return;
+          setCopyPreview(result);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setCopyPreview(null);
+          setCopyError(err instanceof Error ? err.message : 'Failed to preview copy');
+        })
+        .finally(() => {
+          if (!cancelled) setCopyLoading(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [copySource, copyDestDir, copyName]);
+
+  const handleCopy = async () => {
+    if (!copySource || !copyPreview || !copyDestDir) return;
+    setCopying(true);
+    setCopyError(null);
+    try {
+      const body: Record<string, unknown> = {
+        sourcePath: copySource.skill.absolutePath,
+        destinationDir: copyDestDir,
+        name: copyName.trim(),
+        content: copyPreview.content,
+        overwrite: copyPreview.conflict,
+        expectedLastModified: copyPreview.destination.lastModified,
+        expectedContentHash: copyPreview.destination.contentHash,
+      };
+      const result = await skillsRequest<CopyResult>('/api/skills/copy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      addToast('success', 'Skill copied');
+      setCopySource(null);
+      setScope('project');
+      setSelectedPath(result.path);
+      await load();
+    } catch (err) {
+      if (isConflictError(err)) {
+        // Refresh the preview so the user sees the latest destination state.
+        try {
+          const refreshed = await skillsRequest<CopyPreviewResponse>('/api/skills/copy/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sourcePath: copySource.skill.absolutePath,
+              destinationDir: copyDestDir,
+              name: copyName.trim(),
+            }),
+          });
+          setCopyPreview(refreshed);
+          addToast('warning', 'Destination changed on disk — review the updated preview');
+        } catch {
+          setCopyError(err instanceof Error ? err.message : 'Copy conflict');
+        }
+      } else {
+        setCopyError(err instanceof Error ? err.message : 'Failed to copy skill');
+      }
+    } finally {
+      setCopying(false);
+    }
   };
 
   const description = `${counts.global + counts.project} skills across ${(data?.global.length ?? 0) + (data?.project.length ?? 0)} folders`;
@@ -209,11 +568,14 @@ export function Skills() {
           {(['global', 'project'] as const).map((value) => (
             <button
               key={value}
-              onClick={() => {
-                setScope(value);
-                setSelectedPath(null);
-                setNewSkillDir(null);
-              }}
+              type="button"
+              onClick={() =>
+                runWithNewSkillGuard(() => {
+                  setScope(value);
+                  setSelectedPath(null);
+                  setNewSkillDir(null);
+                })
+              }
               className={`segment flex-1 justify-center ${scope === value ? 'segment-active' : ''}`}
             >
               {value === 'global' ? (
@@ -286,7 +648,8 @@ export function Skills() {
                 <span className="flex items-center gap-1">
                   {scope === 'project' ? (
                     <button
-                      onClick={() => setNewSkillDir(group.absolutePath)}
+                      type="button"
+                      onClick={() => runWithNewSkillGuard(() => setNewSkillDir(group.absolutePath))}
                       className="btn-icon w-5 h-5"
                       title={`New skill in ${displayPath(group.absolutePath)}`}
                       aria-label="New skill"
@@ -301,22 +664,65 @@ export function Skills() {
                 ? skills.map((skill) => {
                     const active = skill.absolutePath === selectedPath && !newSkillDir;
                     return (
-                      <button
+                      <div
                         key={skill.absolutePath}
-                        onClick={() => select(skill)}
-                        className={`list-row flex-col !items-start !gap-0 ${active ? 'list-row-active' : ''}`}
+                        className={`list-row !items-start pr-1 ${active ? 'list-row-active' : ''}`}
                       >
-                        <span
-                          className={`w-full truncate text-sm ${active ? 'text-fg font-medium' : 'text-fg'}`}
+                        <button
+                          onClick={() => select(skill)}
+                          className="flex-1 min-w-0 text-left !gap-0 flex flex-col"
                         >
-                          {skill.name}
-                        </span>
-                        {skill.description ? (
-                          <span className="w-full truncate text-xs text-fg-3">
-                            {skill.description}
+                          <span
+                            className={`w-full truncate text-sm ${active ? 'text-fg font-medium' : 'text-fg'}`}
+                          >
+                            {skill.name}
                           </span>
-                        ) : null}
-                      </button>
+                          {skill.description ? (
+                            <span className="w-full truncate text-xs text-fg-3">
+                              {skill.description}
+                            </span>
+                          ) : null}
+                        </button>
+                        <span className="flex items-center gap-0.5 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openCopy(skill, group)}
+                            className="btn-icon w-5 h-5"
+                            title="Copy to project"
+                            aria-label="Copy skill to project"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                          {group.scope === 'project' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openSafeEditor(skill, group, false)}
+                                disabled={openingEditorPath === skill.absolutePath}
+                                className="btn-icon w-5 h-5"
+                                title="Edit skill"
+                                aria-label="Edit skill"
+                              >
+                                {openingEditorPath === skill.absolutePath ? (
+                                  <Loader className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <PenLine className="w-3 h-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openSafeEditor(skill, group, true)}
+                                disabled={openingEditorPath === skill.absolutePath}
+                                className="btn-icon w-5 h-5"
+                                title="Backups and restore"
+                                aria-label="Skill backups"
+                              >
+                                <History className="w-3 h-3" />
+                              </button>
+                            </>
+                          ) : null}
+                        </span>
+                      </div>
                     );
                   })
                 : null}
@@ -327,23 +733,46 @@ export function Skills() {
     </>
   );
 
+  const copyConflict = copyPreview?.conflict ?? false;
+
   return (
     <Page title="Skills" description={description} bare>
       <SplitView aside={aside}>
         {newSkillDir ? (
           <div className="p-6 h-full flex flex-col">
             <SkillEditor
+              key={newSkillDir}
               filename=""
               initialContent={newSkillTemplate('my-skill')}
               isNew
               skillsDir={newSkillDir}
-              onSave={async (content, name) => {
-                const slug = (name ?? 'my-skill').trim().replace(/[^a-zA-Z0-9._-]+/g, '-');
+              expectedLastModified={null}
+              expectedContentHash={null}
+              onDirtyChange={setNewSkillDirty}
+              onSave={async (content, name, options) => {
+                const slug = sanitizeSlugInput((name ?? 'my-skill').trim()) || 'my-skill';
                 const path = `${newSkillDir}/${slug}/SKILL.md`;
-                await saveSkillFile(path, content);
+                const body: Record<string, unknown> = { path, content };
+                if (!options?.force) {
+                  if (options?.expectedLastModified !== undefined) {
+                    body.expectedLastModified = options.expectedLastModified;
+                  }
+                  if (options?.expectedContentHash !== undefined) {
+                    body.expectedContentHash = options.expectedContentHash;
+                  }
+                }
+                const result = await skillsRequest<SkillFileSnapshot>('/api/skills/file', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(body),
+                });
+                addToast('success', 'Skill created');
                 setNewSkillDir(null);
+                setNewSkillDirty(false);
                 setSelectedPath(path);
+                setPreviewRevision((n) => n + 1);
                 await load();
+                return result as SkillSaveResult;
               }}
               onClose={() => setNewSkillDir(null)}
             />
@@ -353,7 +782,12 @@ export function Skills() {
             key={selected.skill.absolutePath}
             skill={selected.skill}
             group={selected.group}
-            onSaved={load}
+            reloadKey={previewRevision}
+            onEdit={() => {
+              if (selected.group.scope !== 'project') return;
+              void openSafeEditor(selected.skill, selected.group, false);
+            }}
+            editLoading={openingEditorPath === selected.skill.absolutePath}
           />
         ) : (
           <EmptyState icon={BookOpen} title="No skills here yet">
@@ -363,6 +797,214 @@ export function Skills() {
           </EmptyState>
         )}
       </SplitView>
+
+      {editorSession ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => {
+              if (editorDirty) setDiscardEditorOpen(true);
+              else closeEditor();
+            }}
+            aria-hidden
+          />
+          <div className="relative w-full max-w-4xl h-[85vh] bg-surface border border-border rounded-md shadow-md flex flex-col overflow-hidden p-5">
+            <SkillEditor
+              key={editorSession.skill.absolutePath}
+              filename={editorSession.skill.filename}
+              initialContent={editorSession.content}
+              filePath={editorSession.skill.absolutePath}
+              expectedLastModified={editorSession.lastModified}
+              expectedContentHash={editorSession.contentHash}
+              initialBackupsOpen={editorSession.backupsOpen}
+              onDirtyChange={setEditorDirty}
+              onSave={handleExistingSave}
+              onRestored={async (result) => {
+                setEditorSession((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        content: result.content ?? prev.content,
+                        lastModified: result.lastModified ?? prev.lastModified,
+                        contentHash: result.contentHash ?? prev.contentHash,
+                      }
+                    : prev,
+                );
+                addToast('success', 'Backup restored');
+                setPreviewRevision((n) => n + 1);
+                await load();
+              }}
+              onClose={closeEditor}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmModal
+        open={discardEditorOpen}
+        title="Discard unsaved changes?"
+        description="Your edits to this skill have not been saved. Closing the editor will discard them."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={closeEditor}
+        onCancel={() => setDiscardEditorOpen(false)}
+      />
+
+      <ConfirmModal
+        open={pendingNewAction !== null}
+        title="Discard unsaved changes?"
+        description="Your new skill has not been saved. Leaving will discard it."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          const action = pendingNewAction;
+          setPendingNewAction(null);
+          action?.();
+        }}
+        onCancel={() => setPendingNewAction(null)}
+      />
+
+      {copySource ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => (copying ? undefined : setCopySource(null))}
+            aria-hidden
+          />
+          <div className="relative w-full max-w-2xl max-h-[85vh] bg-surface border border-border rounded-md shadow-md flex flex-col overflow-hidden">
+            <div className="flex items-center gap-2 px-5 py-3 border-b border-border flex-shrink-0">
+              <Copy className="w-4 h-4 text-fg-2" />
+              <span className="text-sm font-semibold text-fg">Copy skill to project</span>
+              <button
+                type="button"
+                onClick={() => setCopySource(null)}
+                disabled={copying}
+                className="ml-auto btn-icon"
+                aria-label="Close copy dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
+              <div>
+                <p className="text-xs text-fg-2">Source</p>
+                <p className="mt-1 font-mono text-xs text-fg break-all">
+                  {displayPath(copySource.skill.absolutePath)}
+                </p>
+              </div>
+
+              {destinations.length === 0 ? (
+                <div className="card p-3 border-border-strong">
+                  <p className="text-xs text-fg-2">
+                    No enabled project skills directories are registered. Add one in Settings →
+                    Paths first.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="text-xs text-fg-2">Destination directory</span>
+                      <select
+                        value={copyDestDir}
+                        onChange={(e) => setCopyDestDir(e.target.value)}
+                        className="input w-full text-xs"
+                      >
+                        {destinations.map((dest) => (
+                          <option key={dest.id} value={dest.path}>
+                            {dest.label} — {displayPath(dest.path)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs text-fg-2">Skill folder name</span>
+                      <input
+                        value={copyName}
+                        onChange={(e) => setCopyName(e.target.value)}
+                        className="input w-full text-xs"
+                        placeholder="my-skill"
+                      />
+                    </label>
+                  </div>
+
+                  {copyError ? (
+                    <div className="card p-3 border-border-strong">
+                      <p className="text-xs text-fg">{copyError}</p>
+                    </div>
+                  ) : null}
+
+                  {copyLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-fg-2">
+                      <Loader className="w-3.5 h-3.5 animate-spin" />
+                      Updating preview…
+                    </div>
+                  ) : null}
+
+                  {copyPreview ? (
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-xs text-fg-2">Destination file</p>
+                        <p className="mt-1 font-mono text-xs text-fg break-all">
+                          {displayPath(copyPreview.destination.path)}
+                        </p>
+                      </div>
+                      {copyConflict ? (
+                        <div className="card p-3 border-border-strong flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-fg-2 mt-0.5" />
+                          <p className="text-xs text-fg-2">
+                            A skill already exists at this destination. Copying will overwrite it
+                            and keep a backup of the current file.
+                          </p>
+                        </div>
+                      ) : null}
+                      {copyConflict && copyPreview.destination.content !== null ? (
+                        <div>
+                          <p className="text-xs text-fg-2 mb-1">Current destination content</p>
+                          <pre className="max-h-36 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
+                            {copyPreview.destination.content}
+                          </pre>
+                        </div>
+                      ) : null}
+                      <div>
+                        <p className="text-xs text-fg-2 mb-1">Content to copy</p>
+                        <pre className="max-h-48 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
+                          {copyPreview.content}
+                        </pre>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setCopySource(null)}
+                disabled={copying}
+                className="btn-secondary btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={copying || copyLoading || !copyPreview || destinations.length === 0}
+                className={copyConflict ? 'btn-danger btn-sm' : 'btn-primary btn-sm'}
+              >
+                {copying ? (
+                  <Loader className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                {copyConflict ? 'Overwrite & copy' : 'Copy skill'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </Page>
   );
 }

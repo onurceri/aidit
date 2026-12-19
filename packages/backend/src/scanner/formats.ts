@@ -16,14 +16,25 @@ export function detectFormat(filePath: string): ConfigFormat {
   if (ext === '.jsonc') return 'jsonc';
   if (ext === '.yaml' || ext === '.yml') return 'yaml';
   if (ext === '.toml') return 'toml';
-  // VS Code-family settings files allow comments even with a .json extension.
+  // VS Code-family config files allow comments even with a .json extension.
+  const lower = filePath.toLowerCase().replace(/\\/g, '/');
   if (basename(filePath) === 'settings.json') return 'jsonc';
+  if (/(^|\/)\.(cursor|vscode)\/mcp\.json$/.test(lower)) return 'jsonc';
+  if (/(^|\/)\.codebuddy\/\.mcp\.json$/.test(lower)) return 'jsonc';
+  if (/\/code\/user\/mcp\.json$/.test(lower)) return 'jsonc';
   return 'json';
 }
 
 export interface ParsedContent {
   parsed: Record<string, unknown> | null;
   error: string | null;
+}
+
+function yamlHasContent(content: string): boolean {
+  return content.split(/\r?\n/).some((line) => {
+    const trimmed = line.trim();
+    return trimmed !== '' && !trimmed.startsWith('#') && trimmed !== '---' && trimmed !== '...';
+  });
 }
 
 /** Parses config text. Empty files parse to `{}` so new entries can be added. */
@@ -38,7 +49,12 @@ export function parseContent(content: string, format: ConfigFormat): ParsedConte
       value = parseToml(content);
     } else {
       const errors: ParseError[] = [];
-      value = parseJsonc(content, errors, { allowTrailingComma: true, allowEmptyContent: true });
+      const isJsonc = format === 'jsonc';
+      value = parseJsonc(content, errors, {
+        disallowComments: !isJsonc,
+        allowTrailingComma: isJsonc,
+        allowEmptyContent: true,
+      });
       if (errors.length > 0) {
         const details = errors
           .map((e) => `${printParseErrorCode(e.error)} at offset ${e.offset}`)
@@ -54,8 +70,12 @@ export function parseContent(content: string, format: ConfigFormat): ParsedConte
     };
   }
 
-  if (value === null || value === undefined) return { parsed: {}, error: null };
-  if (typeof value !== 'object' || Array.isArray(value)) {
+  // Comment-only YAML documents parse to null/undefined; an explicit null root is invalid.
+  if (value === undefined) return { parsed: {}, error: null };
+  if (value === null && format === 'yaml' && !yamlHasContent(content)) {
+    return { parsed: {}, error: null };
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return { parsed: null, error: 'Config must be an object at the top level' };
   }
   return { parsed: value as Record<string, unknown>, error: null };

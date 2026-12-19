@@ -5,6 +5,7 @@ import {
   Search,
   Zap,
   BookOpen,
+  Wrench,
   GitCompare,
   Settings,
   Database,
@@ -78,6 +79,13 @@ export function CommandPalette() {
       icon: <BookOpen className="w-4 h-4" />,
       keywords: ['prompts', 'instructions'],
       onSelect: () => runAction(() => navigate('/skills')),
+    },
+    {
+      id: 'tools',
+      label: 'Tools',
+      icon: <Wrench className="w-4 h-4" />,
+      keywords: ['tools', 'onboarding', 'diagnostics', 'templates', 'profiles'],
+      onSelect: () => runAction(() => navigate('/tools')),
     },
     {
       id: 'diff',

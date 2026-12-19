@@ -20,11 +20,18 @@ pnpm dev        # backend on 127.0.0.1:3001, frontend on :3000 (proxies /api and
 
 Open <http://localhost:3000>. The backend must be running for the UI to work.
 
-To keep your real `~/.config/aidit` untouched while developing, point aidit at a scratch directory:
+### Working without touching real agent files
+
+`AIDIT_DATA_DIR` only relocates aidit's own database, backups and token file. It does **not** isolate agent config or skill files. `pnpm dev` still reads and writes the real files resolved from `HOME`, `XDG_CONFIG_HOME`, the active workspace and the current directory.
+
+Use the demo harness to seed a throwaway home directory and run aidit with `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and the working directory all pointing inside it.
 
 ```bash
-AIDIT_DATA_DIR=/tmp/aidit-dev pnpm dev
+pnpm build
+scripts/demo/run.sh 4511   # demo instance on http://127.0.0.1:4511
 ```
+
+`scripts/demo/seed.mjs <dir>` creates the same demo files without starting aidit. See [Updating README screenshots](#updating-readme-screenshots) for the screenshot workflow.
 
 ## Project layout
 
@@ -32,18 +39,22 @@ AIDIT_DATA_DIR=/tmp/aidit-dev pnpm dev
 aidit/
 ├── bin/aidit.js                # CLI entry point (start | scan)
 ├── packages/
+│   ├── shared/
+│   │   └── scan.d.ts           # shared scan result contract for backend and frontend
 │   ├── backend/                # Express API, scanner, safe writer, file watcher, SQLite
 │   │   └── src/
 │   │       ├── registry/       # agent catalog (agents.ts) + built-in paths (builtins.ts)
-│   │       ├── scanner/        # path resolution, config parsing, MCP/skills extraction
-│   │       ├── writer/         # safe writer (backup → validate → atomic write)
+│   │       ├── scanner/        # path resolution, parsing, virtual configs, MCP/skills extraction
+│   │       ├── writer/         # safe writer, backups, skill writes, MCP mutations and OAuth
 │   │       ├── watcher/        # chokidar + WebSocket push
-│   │       ├── validation/     # AJV schemas
+│   │       ├── validation/     # dialect-aware config validation
+│   │       ├── diagnostics/    # offline MCP readiness checks
+│   │       ├── workspace.ts    # active workspace and project directory settings
 │   │       ├── db/             # node:sqlite tables and migrations
 │   │       └── routes/         # HTTP API
 │   └── frontend/               # React 18 + Vite + Tailwind + Lucide
 │       └── src/
-│           ├── routes/         # Overview, MCP config, Skills, Diff & Sync, Settings, Paths
+│           ├── routes/         # Overview, MCP, Skills, Tools, Diff & Sync, Settings, Paths
 │           ├── components/
 │           ├── context/
 │           ├── hooks/
@@ -65,14 +76,18 @@ pnpm test           # Vitest (backend)
 pnpm build          # production build of both packages
 ```
 
-Tests live next to the code as `*.test.ts`. Backend tests must not touch the real home directory: use temp directories and set `AIDIT_DATA_DIR` / `AIDIT_DB_PATH=:memory:` where needed.
+CI also runs a `pack-smoke` job that installs the packed tarball in isolation and smoke tests `aidit --help`, `aidit --version`, `aidit scan` and the server health endpoint.
+
+Tests live next to the code as `*.test.ts`. `packages/backend/src/test/setup.ts` sets a temporary `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and `AIDIT_DB_PATH=:memory:` before modules load. Keep new tests on temporary directories and never read or write real agent configs.
+
+Scan result types shared by both packages live in `packages/shared/scan.d.ts`. Update that contract when scan output changes. The backend specializes it with the dialect id union and the frontend uses the general string form.
 
 ## Adding a new agent
 
 Most agent requests boil down to three edits:
 
 1. **Agent catalog** — `packages/backend/src/registry/agents.ts`
-   Add an entry with the agent's `id` (kebab-case, stable — it is stored in users' databases), display `label`, `homepage`, and the MCP **dialect** its config file uses (for example `mcpServers` JSON, VS Code `servers`, opencode `mcp`, Codex TOML `mcp_servers`, Zed `context_servers`, Goose `extensions`). If the agent uses a format no existing dialect covers, add one in the scanner and include tests for reading _and_ writing it.
+   Add an entry with the agent's `id` (kebab-case, stable — it is stored in users' databases), display `label`, vendor `homepage`, and the MCP **dialect** its config file uses. Current dialects are `mcp-servers`, `vscode`, `opencode`, `crush`, `codex`, `zed`, `amp`, `goose`, `continue`, `vibe`, `pi` and `hermes` (see `packages/backend/src/scanner/dialects.ts`). Some agents share a dialect with per-agent options. If the agent uses a layout no existing dialect covers, add one in the scanner and include tests for reading _and_ writing it.
 
 2. **Built-in paths** — `packages/backend/src/registry/builtins.ts`
    Add one entry per config file or skills directory, per OS where paths differ. Use `~`, `$HOME`, `$XDG_CONFIG_HOME`, or `{WIN_HOME}` (WSL) rather than hard-coded home directories. Each entry is a tuple `[agent, id, label, path, type, scope]`; relative paths must use scope `'project'`. Never rename an existing id — retired ids are removed from users' registries on startup. Only add paths that are documented by the agent's vendor — link the docs in your PR.
@@ -80,7 +95,7 @@ Most agent requests boil down to three edits:
 3. **Icon** — `packages/frontend/src/lib/icons.ts`
    Map the agent id to a Lucide icon (and a family, if it belongs to one).
 
-Then update the supported-agents table in `README.md` and add a line to `CHANGELOG.md` under `[Unreleased]`.
+Then update the supported-agents table in `README.md` (link the agent name to the vendor `homepage`) and add a line to `CHANGELOG.md` under `[Unreleased]`. Built-in paths that are virtual containers or glob patterns must reject direct writes and resolve discovered subconfigs through `packages/backend/src/scanner/virtualConfigs.ts`.
 
 ## Commit messages
 
@@ -99,14 +114,15 @@ Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`.
 - Branch from `main` and keep PRs focused on one change.
 - Fill in the PR template, including how you tested.
 - Include before/after screenshots for UI changes.
+- Use demo data from `scripts/demo/run.sh` for screenshots and test fixtures. Never include real configs or secrets.
 - Do not add outbound network calls or telemetry — aidit is local-only by design.
 - New runtime dependencies need a justification in the PR description.
 
 ## Updating README screenshots
 
-Screenshots are taken against **demo data**, never your own configs.
+Screenshots are taken against **demo data**, never your own configs or secrets.
 `scripts/demo/run.sh` seeds a throwaway home directory (`scripts/demo/seed.mjs`) and starts
-aidit with `HOME`, `XDG_CONFIG_HOME` and `AIDIT_DATA_DIR` pointing at it:
+aidit with `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and the working directory inside it:
 
 ```bash
 pnpm build
@@ -115,7 +131,7 @@ pip install playwright                # uses installed Chrome if Playwright's br
 python3 scripts/take-screenshots.py   # writes docs/screenshots/*.png
 ```
 
-The demo instance is also handy for trying UI changes without touching your real setup.
+The demo instance is also handy for trying built UI changes without touching your real setup. Rebuild before rerunning it to include frontend changes.
 
 ## Security issues
 

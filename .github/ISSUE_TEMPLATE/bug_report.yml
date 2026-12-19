@@ -5,7 +5,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Thanks for taking the time to report a bug. Please search existing issues first.
+      value: Thanks for taking the time to report a bug. Please search existing issues first. Never attach raw scan output, database files, backups or tokens.
   - type: textarea
     id: description
     attributes:
@@ -19,7 +19,7 @@ body:
       label: Steps to reproduce
       placeholder: |
         1. Run `aidit start`
-        2. Open the MCP page for Cursor
+        2. Open the MCP page for Kiro
         3. Toggle a server
         4. See error
     validations:
@@ -67,7 +67,6 @@ body:
       options:
         - npx
         - npm install -g
-        - Homebrew
         - From source
   - type: textarea
     id: logs

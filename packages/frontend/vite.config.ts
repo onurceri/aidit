@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { thirdPartyNotices } from './vite-licenses';
 
 const rootPkg = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
@@ -9,18 +10,13 @@ const rootPkg = JSON.parse(
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), thirdPartyNotices()],
   define: {
     __AIDIT_VERSION__: JSON.stringify(rootPkg.version),
   },
   build: {
-    // Monaco is bundled locally (no CDN) and is large by nature.
+    // Monaco is bundled locally (no CDN) and loaded on demand by MonacoEditor.
     chunkSizeWarningLimit: 4000,
-    rollupOptions: {
-      output: {
-        manualChunks: (id) => (id.includes('monaco-editor') ? 'monaco' : undefined),
-      },
-    },
   },
   server: {
     port: 3000,

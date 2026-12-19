@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { useParams, NavLink } from 'react-router-dom';
+import { useParams, NavLink, useNavigate } from 'react-router-dom';
 import {
   Plug,
   AlertTriangle,
@@ -92,6 +92,18 @@ function getTargetStatus(found: boolean, serverCount: number, configCount = 1): 
   if (serverCount > 0) return 'has-servers';
   return 'empty-config';
 }
+
+function isConflictError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 409) return false;
+  const message = err.message.toLowerCase();
+  if (message.includes('already exists')) return false;
+  const code = err.code.toLowerCase();
+  if (code.includes('conflict') || code.includes('stale')) return true;
+  return /(modified|changed|stale|conflict|expected path)/.test(message);
+}
+
+const EXTERNAL_CHANGE_WARNING =
+  'Config changed on disk since it was loaded. Reload to review the latest version before saving again.';
 
 function TargetRow({ target }: { target: PickerTarget }) {
   const Icon = target.isProject ? FolderGit2 : getAgentIcon(target.id);
@@ -251,6 +263,9 @@ function ServerRow({
           {server.env && Object.keys(server.env).length > 0 ? (
             <span className="badge-outline">{Object.keys(server.env).length} env</span>
           ) : null}
+          {server.headers && Object.keys(server.headers).length > 0 ? (
+            <span className="badge-outline">{Object.keys(server.headers).length} hdr</span>
+          ) : null}
         </div>
         <p
           className="mt-0.5 text-xs text-fg-2 font-mono truncate"
@@ -318,6 +333,7 @@ export function McpConfig() {
   const { agentId } = useParams<{ agentId: string }>();
   const { scanResult, loading, error, refresh } = useScan();
   const { addToast } = useToast();
+  const navigate = useNavigate();
 
   const [selectedConfigPath, setSelectedConfigPath] = useState<string | null>(null);
   const [editMode, setEditMode] = useState<EditMode>('list');
@@ -329,8 +345,15 @@ export function McpConfig() {
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [wsWarning, setWsWarning] = useState<string | null>(null);
   const [jsonEditorContent, setJsonEditorContent] = useState<string | null>(null);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [formDirty, setFormDirty] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [serverQuery, setServerQuery] = useState('');
+  const [confirmPrompt, setConfirmPrompt] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
+  const confirmActionRef = useRef<(() => void) | null>(null);
   const hasUnsavedRef = useRef(false);
   const { status: wsStatus } = useWatcher();
 
@@ -429,6 +452,22 @@ export function McpConfig() {
     return displayServers.find((s) => s.server.name === selectedServerName)?.server ?? null;
   }, [selectedServerName, displayServers]);
 
+  const hasUnsavedChanges =
+    editMode === 'json' ? editorDirty : editMode === 'form' || showAddForm ? formDirty : false;
+
+  useEffect(() => {
+    hasUnsavedRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
+
+  const requestDiscard = useCallback((title: string, description: string, action: () => void) => {
+    if (!hasUnsavedRef.current) {
+      action();
+      return;
+    }
+    confirmActionRef.current = action;
+    setConfirmPrompt({ title, description });
+  }, []);
+
   useEffect(() => {
     setSelectedConfigPath(null);
   }, [effectiveAgentId]);
@@ -442,17 +481,65 @@ export function McpConfig() {
     setDeleteTarget(null);
     setWsWarning(null);
     setServerQuery('');
+    setJsonEditorContent(null);
+    setEditorDirty(false);
+    setFormDirty(false);
     hasUnsavedRef.current = false;
-  }, [effectiveAgentId, primaryConfig?.absolutePath]);
+  }, [effectiveAgentId, primaryConfig?.pathEntryId, primaryConfig?.absolutePath]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handler = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const target = event.target as Element | null;
+      const anchor = target?.closest('a');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      requestDiscard(
+        'Discard unsaved changes?',
+        'Navigating away will discard your unsaved edits.',
+        () => navigate(href),
+      );
+    };
+    document.addEventListener('click', handler, true);
+    return () => document.removeEventListener('click', handler, true);
+  }, [hasUnsavedChanges, navigate, requestDiscard]);
 
   useConfigWatch(
     primaryConfig?.pathEntryId,
     useCallback(() => {
       if (hasUnsavedRef.current) {
-        setWsWarning('Config was modified externally. Your unsaved changes will be lost.');
+        setWsWarning(
+          'Config was modified externally. Reload to review the latest version; your unsaved edits are preserved until you reload.',
+        );
       } else {
-        refresh();
+        setJsonEditorContent(null);
+        setEditorDirty(false);
+        setFormDirty(false);
         setWsWarning(null);
+        refresh();
       }
     }, [refresh]),
   );
@@ -462,11 +549,24 @@ export function McpConfig() {
   const applyChange = useCallback(
     async (operation: ServerOperation) => {
       if (!primaryConfig) return;
-      const result = await changeServer(primaryConfig.pathEntryId, operation);
-      setJsonEditorContent(result.raw);
-      hasUnsavedRef.current = false;
-      await refresh();
-      return result;
+      try {
+        const result = await changeServer(
+          primaryConfig.pathEntryId,
+          operation,
+          primaryConfig.lastModified,
+          primaryConfig.absolutePath,
+        );
+        setJsonEditorContent(result.raw);
+        setEditorDirty(false);
+        setFormDirty(false);
+        hasUnsavedRef.current = false;
+        setWsWarning(null);
+        await refresh();
+        return result;
+      } catch (err) {
+        if (isConflictError(err)) setWsWarning(EXTERNAL_CHANGE_WARNING);
+        throw err;
+      }
     },
     [primaryConfig, refresh],
   );
@@ -480,14 +580,16 @@ export function McpConfig() {
       try {
         await applyChange({
           op: 'upsert',
-          server: formToServerInput(formData),
+          server: formToServerInput(formData, effectiveAgentId),
           originalName: selectedServerName ?? undefined,
         });
         setEditMode('list');
         setSelectedServerName(null);
         setShowAddForm(false);
       } catch (err) {
-        if (err instanceof ApiError && err.errors) {
+        if (isConflictError(err)) {
+          // The conflict banner is set by applyChange.
+        } else if (err instanceof ApiError && err.errors) {
           setApiErrors(err.errors);
         } else if (err instanceof Error) {
           setApiErrors([{ field: 'root', message: err.message }]);
@@ -496,19 +598,46 @@ export function McpConfig() {
         setSaving(false);
       }
     },
-    [primaryConfig, applyChange, selectedServerName],
+    [primaryConfig, applyChange, selectedServerName, effectiveAgentId],
   );
 
   const handleSaveJson = useCallback(
     async (content: string) => {
       if (!primaryConfig) return;
-      const result = await patchConfig(primaryConfig.pathEntryId, content);
-      hasUnsavedRef.current = false;
-      setJsonEditorContent(result.raw);
-      await refresh();
+      try {
+        const result = await patchConfig(
+          primaryConfig.pathEntryId,
+          content,
+          primaryConfig.lastModified,
+          primaryConfig.absolutePath,
+        );
+        hasUnsavedRef.current = false;
+        setEditorDirty(false);
+        setJsonEditorContent(result.raw);
+        setWsWarning(null);
+        await refresh();
+      } catch (err) {
+        if (isConflictError(err)) setWsWarning(EXTERNAL_CHANGE_WARNING);
+        throw err;
+      }
     },
     [primaryConfig, refresh],
   );
+
+  const reloadFromDisk = useCallback(async () => {
+    setJsonEditorContent(null);
+    setEditorDirty(false);
+    setFormDirty(false);
+    setWsWarning(null);
+    setApiErrors(null);
+    hasUnsavedRef.current = false;
+    if (editMode === 'form' || showAddForm) {
+      setEditMode('list');
+      setSelectedServerName(null);
+      setShowAddForm(false);
+    }
+    await refresh();
+  }, [refresh, editMode, showAddForm]);
 
   const handleToggleEnabled = useCallback(
     async (serverName: string) => {
@@ -546,6 +675,18 @@ export function McpConfig() {
     setEditMode('form');
     setShowAddForm(false);
     setApiErrors(null);
+    setFormDirty(false);
+    hasUnsavedRef.current = false;
+  }, []);
+
+  const startAddNow = useCallback(() => {
+    setShowAddForm(true);
+    setSelectedServerName(null);
+    setEditMode('list');
+    setApiErrors(null);
+    setFormDirty(false);
+    setEditorDirty(false);
+    setJsonEditorContent(null);
     hasUnsavedRef.current = false;
   }, []);
 
@@ -554,20 +695,106 @@ export function McpConfig() {
       addToast('error', 'aidit cannot add servers to this file. Use the raw editor instead.');
       return;
     }
-    setShowAddForm(true);
-    setSelectedServerName(null);
-    setEditMode('list');
-    setApiErrors(null);
-    hasUnsavedRef.current = false;
-  }, [addToast, canAddStructuredServer]);
+    if (hasUnsavedRef.current) {
+      requestDiscard(
+        'Discard unsaved changes?',
+        'Opening the add-server form will discard your unsaved editor changes.',
+        startAddNow,
+      );
+      return;
+    }
+    startAddNow();
+  }, [addToast, canAddStructuredServer, requestDiscard, startAddNow]);
 
-  const handleBackToList = useCallback(() => {
+  const backToListNow = useCallback(() => {
     setEditMode('list');
     setSelectedServerName(null);
     setShowAddForm(false);
     setApiErrors(null);
+    setFormDirty(false);
+    setEditorDirty(false);
+    setJsonEditorContent(null);
     hasUnsavedRef.current = false;
   }, []);
+
+  const handleBackToList = useCallback(() => {
+    if (hasUnsavedRef.current) {
+      requestDiscard(
+        'Discard unsaved changes?',
+        'Leaving this editor will discard your unsaved changes.',
+        backToListNow,
+      );
+      return;
+    }
+    backToListNow();
+  }, [requestDiscard, backToListNow]);
+
+  const handleSelectConfig = useCallback(
+    (absolutePath: string) => {
+      const apply = () => setSelectedConfigPath(absolutePath);
+      if (hasUnsavedRef.current) {
+        requestDiscard(
+          'Discard unsaved changes?',
+          'Switching config files will discard your unsaved edits.',
+          apply,
+        );
+      } else {
+        apply();
+      }
+    },
+    [requestDiscard],
+  );
+
+  const handleToggleJsonEditor = useCallback(() => {
+    if (editMode === 'json') {
+      const close = () => {
+        setEditMode('list');
+        setShowAddForm(false);
+        setApiErrors(null);
+        setEditorDirty(false);
+        setJsonEditorContent(null);
+        hasUnsavedRef.current = false;
+      };
+      if (hasUnsavedRef.current) {
+        requestDiscard(
+          'Discard unsaved changes?',
+          'Closing the raw editor will discard your unsaved edits.',
+          close,
+        );
+      } else {
+        close();
+      }
+    } else {
+      const open = () => {
+        setEditMode('json');
+        setShowAddForm(false);
+        setApiErrors(null);
+        setFormDirty(false);
+        setEditorDirty(false);
+        setJsonEditorContent(null);
+        hasUnsavedRef.current = false;
+      };
+      if (hasUnsavedRef.current) {
+        requestDiscard(
+          'Discard unsaved changes?',
+          'Opening the raw editor will discard your unsaved form changes.',
+          open,
+        );
+      } else {
+        open();
+      }
+    }
+  }, [editMode, requestDiscard]);
+
+  const handleRestoreComplete = useCallback(async () => {
+    setJsonEditorContent(null);
+    setEditorDirty(false);
+    setFormDirty(false);
+    setWsWarning(null);
+    setApiErrors(null);
+    hasUnsavedRef.current = false;
+    await refresh();
+  }, [refresh]);
 
   const handleCopyPath = useCallback(async () => {
     if (!primaryConfig) return;
@@ -662,6 +889,7 @@ export function McpConfig() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                  {hasUnsavedChanges ? <span className="badge">Unsaved changes</span> : null}
                   <button
                     onClick={handleStartAdd}
                     disabled={!canAddStructuredServer}
@@ -676,11 +904,7 @@ export function McpConfig() {
                     Add server
                   </button>
                   <button
-                    onClick={() => {
-                      setEditMode(editMode === 'json' ? 'list' : 'json');
-                      setShowAddForm(false);
-                      setApiErrors(null);
-                    }}
+                    onClick={handleToggleJsonEditor}
                     className={editMode === 'json' ? 'btn-secondary bg-surface-3' : 'btn-secondary'}
                   >
                     <FileJson className="w-3.5 h-3.5" />
@@ -704,7 +928,7 @@ export function McpConfig() {
                     return (
                       <button
                         key={config.absolutePath}
-                        onClick={() => setSelectedConfigPath(config.absolutePath)}
+                        onClick={() => handleSelectConfig(config.absolutePath)}
                         className={`tab whitespace-nowrap ${active ? 'tab-active' : ''}`}
                         title={config.absolutePath}
                       >
@@ -742,8 +966,7 @@ export function McpConfig() {
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <button
                       onClick={() => {
-                        refresh();
-                        setWsWarning(null);
+                        void reloadFromDisk();
                       }}
                       className="btn-primary btn-sm"
                     >
@@ -768,6 +991,7 @@ export function McpConfig() {
               {editMode === 'json' ? (
                 <div className="card p-4">
                   <JsonEditor
+                    key={`${primaryConfig.pathEntryId}:${primaryConfig.absolutePath}`}
                     content={jsonEditorContent ?? primaryConfig.raw}
                     language={
                       primaryConfig.format === 'yaml'
@@ -778,6 +1002,7 @@ export function McpConfig() {
                     }
                     readOnly={false}
                     onSave={handleSaveJson}
+                    onDirtyChange={setEditorDirty}
                   />
                 </div>
               ) : isEditing ? (
@@ -788,22 +1013,28 @@ export function McpConfig() {
                   </button>
                   {editMode === 'form' && selectedServer && selectedServer.control.canEdit ? (
                     <McpServerForm
+                      key={`${primaryConfig.pathEntryId}:${selectedServer.name}`}
                       server={selectedServer}
+                      agentId={effectiveAgentId}
                       canToggle={selectedServer.control.canToggle}
                       saving={saving}
                       apiErrors={apiErrors}
                       onSave={handleSaveForm}
                       onCancel={handleBackToList}
+                      onDirtyChange={setFormDirty}
                     />
                   ) : null}
                   {showAddForm && canAddStructuredServer ? (
                     <McpServerForm
+                      key={`${primaryConfig.pathEntryId}:new`}
                       server={null}
+                      agentId={effectiveAgentId}
                       canToggle={primaryConfig.canToggleServers}
                       saving={saving}
                       apiErrors={apiErrors}
                       onSave={handleSaveForm}
                       onCancel={handleBackToList}
+                      onDirtyChange={setFormDirty}
                     />
                   ) : null}
                 </div>
@@ -892,7 +1123,27 @@ export function McpConfig() {
           pathEntryId={primaryConfig.pathEntryId}
           configLabel={selectedAgent?.label ?? 'Project config'}
           onClose={() => setShowHistory(false)}
-          onRestoreComplete={refresh}
+          onRestoreComplete={handleRestoreComplete}
+        />
+      ) : null}
+
+      {confirmPrompt ? (
+        <ConfirmModal
+          open={true}
+          title={confirmPrompt.title}
+          description={confirmPrompt.description}
+          confirmLabel="Discard changes"
+          variant="danger"
+          onConfirm={() => {
+            const action = confirmActionRef.current;
+            confirmActionRef.current = null;
+            setConfirmPrompt(null);
+            action?.();
+          }}
+          onCancel={() => {
+            confirmActionRef.current = null;
+            setConfirmPrompt(null);
+          }}
         />
       ) : null}
     </Page>

@@ -7,14 +7,37 @@
 // Produces <dir>/home (use as HOME) and <dir>/home/projects/acme-web (use as cwd).
 // Every token below is a placeholder.
 
-import { mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+
+// Must match the value verified by scripts/take-screenshots.py before it captures anything.
+const DEMO_MARKER = 'aidit-demo-sentinel-9b6f3c2a7d4e8f10';
 
 const root = resolve(process.argv[2] ?? '.aidit-demo');
 const home = join(root, 'home');
 const project = join(home, 'projects', 'acme-web');
 
-rmSync(root, { recursive: true, force: true });
+function fail(message) {
+  console.error(`seed: ${message}`);
+  process.exit(1);
+}
+
+let rootStat;
+try {
+  rootStat = lstatSync(root);
+} catch (err) {
+  if (err?.code !== 'ENOENT') fail(`cannot inspect demo root ${root}: ${err.message}`);
+}
+
+if (rootStat) {
+  if (rootStat.isSymbolicLink()) fail(`refusing symlink as demo root: ${root}`);
+  if (!rootStat.isDirectory()) fail(`demo root is not a directory: ${root}`);
+  if (readdirSync(root).length > 0) {
+    fail(`demo root must be empty; refusing to overwrite existing files: ${root}`);
+  }
+} else {
+  mkdirSync(root, { recursive: true });
+}
 
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000);
 
@@ -24,6 +47,7 @@ function write(base, rel, content, ageDays = 3) {
   writeFileSync(
     file,
     typeof content === 'string' ? content : JSON.stringify(content, null, 2) + '\n',
+    { flag: 'wx' },
   );
   const t = daysAgo(ageDays);
   utimesSync(file, t, t);
@@ -48,6 +72,7 @@ const filesystem = {
 
 // ── Claude Code ────────────────────────────────────────────────────────────
 write(home, '.claude.json', {
+  __aiditDemoMarker: DEMO_MARKER,
   numStartups: 412,
   theme: 'dark',
   mcpServers: {

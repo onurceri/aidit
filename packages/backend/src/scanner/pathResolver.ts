@@ -3,6 +3,7 @@ import { resolve, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import fastGlob from 'fast-glob';
+import { getWorkspaceDir } from '../workspace.js';
 
 export function resolvePath(rawPath: string, cwd?: string): string {
   const home = homedir();
@@ -22,7 +23,7 @@ export function resolvePath(rawPath: string, cwd?: string): string {
   expanded = resolveWslPath(expanded);
 
   if (!isAbsolute(expanded)) {
-    expanded = resolve(cwd || process.cwd(), expanded);
+    expanded = resolve(cwd || getWorkspaceDir(), expanded);
   }
 
   return expanded;
@@ -36,7 +37,7 @@ export function expandGlob(
   pattern: string,
   options?: { cwd?: string; deep?: number; absolute?: boolean },
 ): string[] {
-  const cwd = options?.cwd ?? process.cwd();
+  const cwd = options?.cwd ?? getWorkspaceDir();
   const deep = options?.deep ?? 4;
   const absolute = options?.absolute ?? true;
 

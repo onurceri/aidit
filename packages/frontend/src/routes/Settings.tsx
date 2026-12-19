@@ -66,11 +66,12 @@ export function Settings() {
   const [error, setError] = useState<string | null>(null);
 
   const [apiPort, setApiPort] = useState(3001);
-  const [uiPort, setUiPort] = useState(3000);
   const [backupRetention, setBackupRetention] = useState(10);
-  useScan(); // re-render once the scan (and home dir) arrives so paths show as ~/…
-  const [backupDir, setBackupDir] = useState('~/.config/aidit/backups');
+  const { scanResult } = useScan(); // re-render once the scan (and home dir) arrives so paths show as ~/…
+  const [backupDir, setBackupDir] = useState('');
   const [projectScanDirs, setProjectScanDirs] = useState<string[]>([]);
+  const [activeProjectDir, setActiveProjectDir] = useState<string | null>(null);
+  const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const [newProjectDir, setNewProjectDir] = useState('');
 
   const [entries, setEntries] = useState<PathEntry[]>([]);
@@ -84,9 +85,7 @@ export function Settings() {
   const [resettingBuiltins, setResettingBuiltins] = useState(false);
 
   const apiPortSave = useDebouncedSave('api_port');
-  const uiPortSave = useDebouncedSave('ui_port');
   const retentionSave = useDebouncedSave('backup_retention');
-  const { saveImmediate: dirsSave } = useDebouncedSave('project_scan_dirs', 0);
 
   const loadBackups = useCallback(async () => {
     setBackupsLoading(true);
@@ -107,13 +106,15 @@ export function Settings() {
       try {
         const data = await fetchSettings();
         setApiPort(Number(data.api_port) || 3001);
-        setUiPort(Number(data.ui_port) || 3000);
         setBackupRetention(Number(data.backup_retention) || 10);
-        setBackupDir(String(data.backup_dir || '~/.config/aidit/backups'));
+        setBackupDir(String(data.backup_dir || ''));
         const dirs = Array.isArray(data.project_scan_dirs)
-          ? (data.project_scan_dirs as string[])
+          ? data.project_scan_dirs.filter((d): d is string => typeof d === 'string')
           : [];
         setProjectScanDirs(dirs);
+        setActiveProjectDir(
+          typeof data.active_project_dir === 'string' ? data.active_project_dir : null,
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load settings');
       }
@@ -133,43 +134,105 @@ export function Settings() {
   const handleApiPortChange = useCallback(
     (value: number) => {
       setApiPort(value);
-      if (value > 0 && value < 65536) apiPortSave.save(value);
+      if (Number.isInteger(value) && value > 0 && value < 65536) apiPortSave.save(value);
     },
     [apiPortSave],
-  );
-
-  const handleUiPortChange = useCallback(
-    (value: number) => {
-      setUiPort(value);
-      if (value > 0 && value < 65536) uiPortSave.save(value);
-    },
-    [uiPortSave],
   );
 
   const handleRetentionChange = useCallback(
     (value: number) => {
       setBackupRetention(value);
-      if (value > 0) retentionSave.save(value);
+      if (Number.isInteger(value) && value >= 1 && value <= 1000) retentionSave.save(value);
     },
     [retentionSave],
   );
 
+  const readDirs = (response: Record<string, unknown>): string[] =>
+    Array.isArray(response.project_scan_dirs)
+      ? response.project_scan_dirs.filter((d): d is string => typeof d === 'string')
+      : [];
+
+  const readActive = (response: Record<string, unknown>): string | null =>
+    typeof response.active_project_dir === 'string' && response.active_project_dir
+      ? response.active_project_dir
+      : null;
+
+  const persistWorkspace = useCallback(
+    async (nextDirs: string[], nextActive: string | null) => {
+      setWorkspaceSaving(true);
+      try {
+        const dirsResponse = await updateSetting('project_scan_dirs', nextDirs);
+        const savedDirs = readDirs(dirsResponse);
+        const activeResponse = await updateSetting('active_project_dir', nextActive);
+        setProjectScanDirs(savedDirs);
+        setActiveProjectDir(readActive(activeResponse));
+        addToast('success', 'Workspace updated');
+      } catch (err) {
+        addToast(
+          'error',
+          `Failed to update workspace: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      } finally {
+        setWorkspaceSaving(false);
+      }
+    },
+    [addToast],
+  );
+
+  const handleSelectProjectDir = useCallback(
+    async (dir: string) => {
+      setWorkspaceSaving(true);
+      try {
+        const response = await updateSetting('active_project_dir', dir);
+        setActiveProjectDir(readActive(response));
+        addToast('success', 'Active workspace updated');
+      } catch (err) {
+        addToast(
+          'error',
+          `Failed to select workspace: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      } finally {
+        setWorkspaceSaving(false);
+      }
+    },
+    [addToast],
+  );
+
+  const handleClearActiveProjectDir = useCallback(async () => {
+    setWorkspaceSaving(true);
+    try {
+      const response = await updateSetting('active_project_dir', null);
+      setActiveProjectDir(readActive(response));
+      addToast('success', 'Using default workspace');
+    } catch (err) {
+      addToast(
+        'error',
+        `Failed to reset workspace: ${err instanceof Error ? err.message : 'unknown error'}`,
+      );
+    } finally {
+      setWorkspaceSaving(false);
+    }
+  }, [addToast]);
+
   const handleAddProjectDir = useCallback(() => {
     const trimmed = newProjectDir.trim();
-    if (!trimmed) return;
-    const updated = [...projectScanDirs, trimmed];
-    setProjectScanDirs(updated);
+    if (!trimmed || workspaceSaving) return;
+    const updated = projectScanDirs.includes(trimmed)
+      ? projectScanDirs
+      : [...projectScanDirs, trimmed];
     setNewProjectDir('');
-    dirsSave(updated);
-  }, [newProjectDir, projectScanDirs, dirsSave]);
+    void persistWorkspace(updated, trimmed);
+  }, [newProjectDir, projectScanDirs, persistWorkspace, workspaceSaving]);
 
   const handleRemoveProjectDir = useCallback(
     (index: number) => {
+      if (workspaceSaving) return;
+      const removed = projectScanDirs[index];
       const updated = projectScanDirs.filter((_, i) => i !== index);
-      setProjectScanDirs(updated);
-      dirsSave(updated);
+      const nextActive = removed === activeProjectDir ? (updated[0] ?? null) : activeProjectDir;
+      void persistWorkspace(updated, nextActive);
     },
-    [projectScanDirs, dirsSave],
+    [projectScanDirs, activeProjectDir, persistWorkspace, workspaceSaving],
   );
 
   const handleOpenBackupFolder = useCallback(async () => {
@@ -253,43 +316,59 @@ export function Settings() {
           <h2 className="text-sm font-semibold text-fg mb-4">General</h2>
 
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="label">API port</label>
-                <input
-                  type="number"
-                  value={apiPort || ''}
-                  onChange={(e) => handleApiPortChange(Number(e.target.value))}
-                  min={1}
-                  max={65535}
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="label">UI port</label>
-                <input
-                  type="number"
-                  value={uiPort || ''}
-                  onChange={(e) => handleUiPortChange(Number(e.target.value))}
-                  min={1}
-                  max={65535}
-                  className="input"
-                />
-              </div>
+            <div>
+              <label className="label">API port</label>
+              <input
+                type="number"
+                value={apiPort || ''}
+                onChange={(e) => handleApiPortChange(Number(e.target.value))}
+                min={1}
+                max={65535}
+                step={1}
+                className="input max-w-xs"
+              />
+              <p className="helper">
+                Used when starting aidit without --port; the --port flag overrides this value.
+              </p>
             </div>
 
             <div>
-              <label className="label">Project directories</label>
+              <label className="label">Workspace</label>
+              <p className="helper mb-2">
+                One active workspace is shared by scanning, the file watcher, skills and config
+                writes. Defaults to the directory aidit was started from when none is selected.
+              </p>
+              <div className="mb-3 flex items-center gap-2 text-xs text-fg-2">
+                <span className="text-fg-3">Current</span>
+                <span className="font-mono truncate" title={scanResult?.workingDirectory}>
+                  {scanResult?.workingDirectory
+                    ? displayPath(scanResult.workingDirectory)
+                    : 'default'}
+                </span>
+              </div>
               {projectScanDirs.length > 0 ? (
                 <ul className="mb-2 space-y-1.5">
                   {projectScanDirs.map((dir, i) => (
                     <li
                       key={i}
-                      className="flex items-center justify-between rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-mono"
+                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm font-mono"
                     >
-                      <span className="truncate">{dir}</span>
+                      <button
+                        onClick={() => void handleSelectProjectDir(dir)}
+                        disabled={workspaceSaving}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                        title={dir}
+                      >
+                        <span className="truncate">{dir}</span>
+                        {dir === activeProjectDir ? (
+                          <span className="badge flex-shrink-0">active</span>
+                        ) : (
+                          <span className="text-[11px] text-fg-3 flex-shrink-0">use</span>
+                        )}
+                      </button>
                       <button
                         onClick={() => handleRemoveProjectDir(i)}
+                        disabled={workspaceSaving}
                         className="btn-icon flex-shrink-0"
                         aria-label="Remove directory"
                       >
@@ -309,14 +388,23 @@ export function Settings() {
                 />
                 <button
                   onClick={handleAddProjectDir}
-                  disabled={!newProjectDir.trim()}
+                  disabled={!newProjectDir.trim() || workspaceSaving}
                   className="btn-primary"
                 >
                   <Plus className="w-4 h-4" />
                   Add
                 </button>
               </div>
-              <p className="helper">Leave empty to only scan global configs.</p>
+              <p className="helper">Added directory must exist and becomes the active workspace.</p>
+              {activeProjectDir ? (
+                <button
+                  onClick={() => void handleClearActiveProjectDir()}
+                  disabled={workspaceSaving}
+                  className="btn-secondary btn-sm mt-2"
+                >
+                  Use default directory
+                </button>
+              ) : null}
             </div>
           </div>
         </section>
@@ -361,6 +449,8 @@ export function Settings() {
                   value={backupRetention || ''}
                   onChange={(e) => handleRetentionChange(Number(e.target.value))}
                   min={1}
+                  max={1000}
+                  step={1}
                   className="input"
                 />
                 <p className="helper">Number of backups to keep per config file.</p>
@@ -369,7 +459,7 @@ export function Settings() {
                 <label className="label">Backup directory</label>
                 <div className="flex items-center gap-2">
                   <span className="input flex-1 truncate font-mono" title={backupDir}>
-                    {displayPath(backupDir)}
+                    {backupDir ? displayPath(backupDir) : '—'}
                   </span>
                   <button onClick={handleOpenBackupFolder} className="btn-secondary flex-shrink-0">
                     <FolderOpen className="w-4 h-4" />

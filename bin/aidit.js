@@ -32,7 +32,7 @@ Usage:
   aidit --version          Show version
 
 Options:
-  --port <port>            Port to listen on (default: ${DEFAULT_PORT}; next free port is used if taken)
+  --port <port>            Port to listen on (overrides saved API port; next free port is used if taken)
   --token                  Require a random auth token for all API requests
   --no-open                Don't open the dashboard in a browser
 
@@ -98,7 +98,14 @@ async function findAvailablePort(startPort) {
 
 function ensureAiditDir() {
   try {
-    fs.mkdirSync(aiditDir, { recursive: true });
+    if (!fs.existsSync(aiditDir)) {
+      fs.mkdirSync(aiditDir, { recursive: true, mode: 0o700 });
+      try {
+        fs.chmodSync(aiditDir, 0o700);
+      } catch {
+        /* best effort on filesystems without chmod */
+      }
+    }
     fs.accessSync(aiditDir, fs.constants.W_OK);
   } catch {
     console.error(`Cannot create or write to ${aiditDir}. Check permissions.`);
@@ -154,15 +161,32 @@ async function loadBackend() {
   return import(pathToFileURL(backendEntry).href);
 }
 
-async function doStart(port, { withToken, open }) {
+async function readPersistedApiPort() {
+  try {
+    ensureBuilt();
+    const settingsEntry = path.join(pkgRoot, 'packages', 'backend', 'dist', 'db', 'settings.js');
+    const { getSetting } = await import(pathToFileURL(settingsEntry).href);
+    const persisted = Number(getSetting('api_port'));
+    return Number.isInteger(persisted) && persisted >= 1 && persisted <= 65535 ? persisted : null;
+  } catch {
+    return null;
+  }
+}
+
+async function doStart(requestedPort, { withToken, open, portExplicit }) {
   ensureAiditDir();
+
+  const backend = await loadBackend();
+  let port = requestedPort;
+  if (!portExplicit) {
+    const persistedPort = await readPersistedApiPort();
+    if (persistedPort !== null) port = persistedPort;
+  }
 
   const token = withToken ? generateToken() : undefined;
   const availablePort = await findAvailablePort(port);
 
-  const { startServer } = await loadBackend();
-
-  const server = await startServer({
+  const server = await backend.startServer({
     port: availablePort,
     frontendDistPath: frontendDist,
     token,
@@ -206,7 +230,7 @@ async function doScan() {
 }
 
 function parseArgs(args) {
-  const options = { port: DEFAULT_PORT, withToken: false, open: true };
+  const options = { port: DEFAULT_PORT, portExplicit: false, withToken: false, open: true };
   for (let i = 1; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--port' || arg.startsWith('--port=')) {
@@ -217,6 +241,7 @@ function parseArgs(args) {
         process.exit(1);
       }
       options.port = p;
+      options.portExplicit = true;
     } else if (arg === '--token') {
       options.withToken = true;
     } else if (arg === '--no-open') {

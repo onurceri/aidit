@@ -20,15 +20,17 @@ jobs:
       id-token: write # npm provenance
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
@@ -43,27 +45,52 @@ jobs:
             exit 1
           fi
 
+      - name: Extract and validate release notes from CHANGELOG
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          NOTES_PATH="$RUNNER_TEMP/notes.md" node --input-type=module - "$VERSION" <<'NODE'
+          import fs from 'node:fs';
+
+          const version = process.argv[2];
+          const lines = fs.readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/);
+          const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const heading = new RegExp(`^## \\[${escaped}\\](?:\\s+-\\s+.*)?\\s*$`);
+          const start = lines.findIndex((line) => heading.test(line));
+          if (start === -1) {
+            console.error(`Missing CHANGELOG section for ${version}: add "## [${version}] - YYYY-MM-DD".`);
+            process.exit(1);
+          }
+
+          const body = [];
+          for (let i = start + 1; i < lines.length; i++) {
+            if (/^## \[/.test(lines[i]) || /^\[[^\]]+\]:\s/.test(lines[i])) break;
+            body.push(lines[i]);
+          }
+
+          const notes = body.join('\n').trim();
+          const contentLines = notes
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line && !/^#{1,6}\s+/.test(line) && !/^---+$/.test(line));
+          if (contentLines.length === 0) {
+            console.error(`CHANGELOG section for ${version} has no release notes.`);
+            process.exit(1);
+          }
+
+          fs.writeFileSync(process.env.NOTES_PATH, `${notes}\n`);
+          NODE
+
       - name: Build
         run: pnpm build
 
       - name: Publish to npm
         # prepublishOnly would rebuild and retest; CI already did both.
-        run: npm publish --provenance --access public --ignore-scripts
+        run: |
+          DIST_TAG="latest"
+          case "${GITHUB_REF_NAME#v}" in *-*) DIST_TAG="next" ;; esac
+          npm publish --tag "$DIST_TAG" --provenance --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Extract release notes from CHANGELOG
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk -v ver="$VERSION" '
-            $0 ~ "^## \\[" ver "\\]" { found = 1; next }
-            found && /^## \[/ { exit }
-            found && /^\[.*\]: / { exit }
-            found { print }
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
-            echo "See CHANGELOG.md for details." > "$RUNNER_TEMP/notes.md"
-          fi
 
       - name: Create GitHub Release
         env:

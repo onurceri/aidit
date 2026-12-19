@@ -5,7 +5,54 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+The latest published npm release is [0.2.0]. Entries under [Unreleased] describe the current checkout and are not published yet.
+
 ## [Unreleased]
+
+### Added
+
+- Third-party notices ship with the frontend bundle. CI checks the npm package contents before release.
+- New agents: Pi (JSON `mcpServers`), Hermes Agent (YAML `mcp_servers`), Qoder CLI, Tencent CodeBuddy and OpenClaw (skills only, with global and workspace skills directories).
+- **Tools** page with guided onboarding, offline MCP diagnostics, MCP templates and bulk add/copy, and portable profiles.
+- **Workspace selection** in Settings. One active project directory is shared by scanning, the file watcher, skills and config writes, and a saved list of project directories can be switched. Settings validates directories, ports and retention and rejects unknown keys.
+- **Structured OAuth fields** for Claude Code HTTP/SSE servers (`clientId`, `callbackPort`) and opencode remote servers (`client_id`, `scope`, `oauth: false`). This edits config only and does not run OAuth login flows or manage tokens.
+- **Virtual project config entries** for Claude Code local project servers in `~/.claude.json` `projects[...]` and Continue `.continue/mcpServers/*.yaml` files. Direct writes to parent containers and glob patterns are rejected.
+- **Skill copy** to project skills folders with preview, overwrite confirmation, backups and conflict checks. Copy transfers only the selected single file and does not copy sibling assets.
+- **Offline diagnostics** route and UI. Checks cover command availability on PATH, executable absolute or `~` paths, missing environment values, placeholder env values and URL syntax. Commands are not run and URLs are not contacted.
+- **Portable MCP profiles** with JSON import/export, browser-local storage and bulk apply. Sensitive fields are redacted to environment placeholders.
+- **Per-file skill backups** and restore with conflict checks.
+- **Shared scan contract** in `packages/shared/scan.d.ts` used by backend and frontend.
+- **Packed CLI smoke test** in CI covering the installed `--help`, `--version`, `scan` and server health.
+- Tests for workspace settings, diagnostics, OAuth config, file permissions, conflict checks, virtual configs, parsing and write scoping.
+
+### Changed
+
+- Relative project paths resolve against the active workspace, defaulting to the directory aidit was started from. Workspace changes reinitialize the watcher.
+- `aidit start` honors the saved API port when `--port` is omitted. `--port` overrides it. The unused UI port setting was removed.
+- Config backups are scoped under `backups/<pathEntryId>/<targetHash>/` so project entries do not mix backups. Skill backups live under `backups/skills/`. Legacy flat backups remain listed only for entries with stable paths and are not attributed to project-relative entries. Backup retention accepts 1 to 1000, and write history is bounded.
+- Config and skill writes check expected target paths and modification times or content hashes, returning a conflict for stale edits. Symlinked config targets are canonicalized so the real target is replaced and the symlink is kept.
+- Structured server edits preserve existing optional fields and unknown OAuth fields. Malformed collection shapes and unsupported or invalid OAuth fields are rejected instead of overwritten. Untouched `disabledMcpServers` lists are not rewritten.
+- Global skills directories are read-only. Edits, creates, restores and copy destinations are limited to project skills directories.
+- JSONC detection covers Cursor and VS Code `mcp.json` files. Comment-only YAML files parse as empty configs.
+- Frontend routes and Monaco load on demand. The built `index.html` has no Monaco preload.
+- Newly created aidit data directories, database files, WAL/SHM files, backups and skill backups use owner-only permissions. Existing directories are left unchanged.
+- Updated dependencies and lockfile including Vite 6, Vitest 4, React Router 7, TypeScript 5.9 and Express 4.22.
+
+### Fixed
+
+- Demo setup requires an empty directory and screenshot capture checks for demo data.
+
+- Config writes to symlinks replace the canonical target instead of replacing the symlink.
+- Successive structured server edits keep existing args, env and headers and only touch `disabledMcpServers` when needed.
+- Overlapping registered skills directories resolve to the most specific entry.
+- Malformed MCP collections and null config roots are rejected while comment-only YAML files are accepted.
+- Workspace and other settings reject nonexistent directories, invalid ranges and non-editable keys.
+
+### Security
+
+- Backups, backup reads and write history are scoped to the canonical file target so a project path cannot restore another project's backup.
+- Skill writes and restores enforce registry containment, conflict checks and backups. Global skills are read-only.
+- Profile create, import, preview, save and export redact token, key, auth, sensitive URL and secret-like argument values. Redaction is best effort, so review profiles before sharing them.
 
 ## [0.2.0] - 2026-10-08
 
@@ -65,5 +112,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `aidit start` and `aidit scan` CLI commands.
 
 [Unreleased]: https://github.com/onurceri/aidit/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/onurceri/aidit/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/onurceri/aidit/releases/tag/v0.1.0
+[0.2.0]: https://github.com/onurceri/aidit/compare/27e1ee64f4eee9652e0e517860cac91f44669bd3...v0.2.0
+[0.1.0]: https://github.com/onurceri/aidit/commit/27e1ee64f4eee9652e0e517860cac91f44669bd3

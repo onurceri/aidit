@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { getEnabledPaths, type PathEntry } from '../registry/pathRegistry.js';
 import { insertScanRun } from '../db/scanRuns.js';
 import { upsertDiscoveredFile } from '../db/discoveredFiles.js';
@@ -7,6 +8,15 @@ import { readConfig } from './readConfig.js';
 import { getAgentInfo } from '../registry/agents.js';
 import { scanSkillsDir } from './skillsScanner.js';
 import { isGlobPattern, expandGlob } from './pathResolver.js';
+import {
+  CLAUDE_LOCAL_PROJECT_ENTRY_ID,
+  CONTINUE_PROJECT_MCP_SERVERS_ENTRY_ID,
+  claudeLocalProjectExists,
+  makeClaudeLocalTarget,
+  makeContinueFileTarget,
+  type ConfigProjection,
+} from './virtualConfigs.js';
+import { getWorkspaceDir } from '../workspace.js';
 import type { ScanResult, AgentResult, ConfigResult, SkillsDirResult, ScanError } from './types.js';
 
 function detectOS(): ScanResult['os'] {
@@ -23,7 +33,7 @@ interface ScanOptions {
 
 export function scan(options?: ScanOptions): ScanResult {
   const startedAt = Date.now();
-  const cwd = options?.cwd ?? process.cwd();
+  const cwd = options?.cwd ?? getWorkspaceDir();
   const triggeredBy = options?.triggeredBy ?? 'manual';
 
   const workingDirectory = cwd;
@@ -61,6 +71,44 @@ export function scan(options?: ScanOptions): ScanResult {
     const { id, path: rawPath, resolvedPath, type, scope, agent } = entry;
     if (agent) ensureAgent(agent);
 
+    if (id === CLAUDE_LOCAL_PROJECT_ENTRY_ID && type === 'mcp-config') {
+      const workspaceDir = resolve(cwd);
+      const target = makeClaudeLocalTarget(id, rawPath, workspaceDir);
+      if (!existsSync(target.physicalPath)) continue;
+      if (!claudeLocalProjectExists(target.physicalPath, workspaceDir)) continue;
+      processConfigEntry(target.pathEntryId, target.absolutePath, type, scope, agent, {
+        kind: 'claude-local-project',
+        physicalPath: target.physicalPath,
+        workspaceDir,
+      });
+      continue;
+    }
+
+    if (id === CONTINUE_PROJECT_MCP_SERVERS_ENTRY_ID && type === 'mcp-config') {
+      const workspaceDir = resolve(cwd);
+      let matches: string[];
+      try {
+        if (isGlobPattern(rawPath)) {
+          matches = expandGlob(rawPath, { cwd });
+        } else {
+          matches = existsSync(resolvedPath) ? [resolvedPath] : [];
+        }
+      } catch (err) {
+        errors.push({
+          pathEntryId: id,
+          absolutePath: resolvedPath,
+          message: `Glob expansion failed: ${err instanceof Error ? err.message : String(err)}`,
+        });
+        continue;
+      }
+      for (const matchPath of matches) {
+        if (!existsSync(matchPath)) continue;
+        const target = makeContinueFileTarget(id, matchPath, workspaceDir);
+        processConfigEntry(target.pathEntryId, target.absolutePath, type, scope, agent);
+      }
+      continue;
+    }
+
     if (isGlobPattern(rawPath)) {
       let matches: string[];
       try {
@@ -92,6 +140,7 @@ export function scan(options?: ScanOptions): ScanResult {
     type: PathEntry['type'],
     scope: PathEntry['scope'],
     agent: PathEntry['agent'],
+    virtual?: ConfigProjection,
   ): void {
     if (type === 'mcp-config') {
       try {
@@ -100,6 +149,7 @@ export function scan(options?: ScanOptions): ScanResult {
           absolutePath,
           scope,
           agent: agent ?? null,
+          virtual,
         });
 
         try {
@@ -191,17 +241,23 @@ function buildResult(
 
   let mcpTotal = 0;
   let skillsTotal = 0;
+  const countedConfigs = new Set<string>();
+  const addConfigServers = (config: ConfigResult): void => {
+    if (countedConfigs.has(config.absolutePath)) return;
+    countedConfigs.add(config.absolutePath);
+    mcpTotal += config.mcpServers.length;
+  };
 
   for (const agent of agents) {
     for (const config of agent.configs) {
-      mcpTotal += config.mcpServers.length;
+      addConfigServers(config);
     }
     for (const dir of agent.skillsDirs) {
       skillsTotal += dir.skills.length;
     }
   }
   for (const config of projectConfigs) {
-    mcpTotal += config.mcpServers.length;
+    addConfigServers(config);
   }
 
   try {

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   Moon,
   Sun,
@@ -8,6 +8,8 @@ import {
   BookOpen,
   GitCompareArrows,
   Settings as SettingsIcon,
+  Wrench,
+  Loader,
   type LucideIcon,
 } from 'lucide-react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
@@ -18,13 +20,17 @@ import { useScan } from './hooks/useScan';
 import { useWatcher } from './hooks/useWatcher';
 import { LiveIndicator } from './components/LiveIndicator';
 import { CommandPalette, OPEN_PALETTE_EVENT } from './components/CommandPalette';
-import { Overview } from './routes/Overview';
-import { McpConfig } from './routes/McpConfig';
-import { Skills } from './routes/Skills';
-import { DiffSync } from './routes/DiffSync';
-import { Settings } from './routes/Settings';
-import { PathRegistry } from './routes/PathRegistry';
 import type { WsEvent } from './api/client';
+
+const Overview = lazy(() => import('./routes/Overview').then((m) => ({ default: m.Overview })));
+const McpConfig = lazy(() => import('./routes/McpConfig').then((m) => ({ default: m.McpConfig })));
+const Skills = lazy(() => import('./routes/Skills').then((m) => ({ default: m.Skills })));
+const DiffSync = lazy(() => import('./routes/DiffSync').then((m) => ({ default: m.DiffSync })));
+const Settings = lazy(() => import('./routes/Settings').then((m) => ({ default: m.Settings })));
+const PathRegistry = lazy(() =>
+  import('./routes/PathRegistry').then((m) => ({ default: m.PathRegistry })),
+);
+const Tools = lazy(() => import('./routes/Tools').then((m) => ({ default: m.Tools })));
 
 type ThemeMode = 'dark' | 'light';
 
@@ -42,6 +48,7 @@ const NAV_ITEMS: {
   { to: '/', label: 'Agents', icon: LayoutGrid, end: true, count: 'agents' },
   { to: '/mcp', label: 'MCP servers', icon: Plug, count: 'servers' },
   { to: '/skills', label: 'Skills', icon: BookOpen, count: 'skills' },
+  { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/diff', label: 'Compare & sync', icon: GitCompareArrows },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
@@ -208,16 +215,25 @@ function AppShell() {
       </div>
 
       <main className="app-main">
-        <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/mcp" element={<McpConfig />} />
-          <Route path="/mcp/:agentId" element={<McpConfig />} />
-          <Route path="/skills" element={<Skills />} />
-          <Route path="/diff" element={<DiffSync />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/settings/paths" element={<PathRegistry />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center">
+              <Loader className="w-5 h-5 text-fg-2 animate-spin" />
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<Overview />} />
+            <Route path="/mcp" element={<McpConfig />} />
+            <Route path="/mcp/:agentId" element={<McpConfig />} />
+            <Route path="/skills" element={<Skills />} />
+            <Route path="/tools" element={<Tools />} />
+            <Route path="/diff" element={<DiffSync />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/settings/paths" element={<PathRegistry />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <CommandPalette />

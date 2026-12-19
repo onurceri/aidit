@@ -1,13 +1,18 @@
 import { Router, type Response } from 'express';
 import { existsSync } from 'node:fs';
-import { getEntryById } from '../db/pathRegistry.js';
-import { resolvePath } from '../scanner/pathResolver.js';
 import { readConfig } from '../scanner/readConfig.js';
+import {
+  claudeProjectionEditText,
+  projectionFromVirtual,
+  resolveConfigLocation,
+  type VirtualConfigTarget,
+} from '../scanner/virtualConfigs.js';
 import { safeWrite, applyServerChange, SafeWriteError } from '../writer/safeWriter.js';
 import type { ServerOperation } from '../writer/mcpMutations.js';
 import type { NormalizedServer } from '../scanner/dialects.js';
 import { getHistory, getById as getWriteLogById } from '../db/writeLog.js';
 import { getByAbsolutePath as getDiscoveredFile } from '../db/discoveredFiles.js';
+import { canonicalizePath } from '../canonicalPath.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -15,10 +20,69 @@ function queryCwd(value: unknown): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
 }
 
+function requestCwd(req: { query?: unknown; body?: unknown }): string | undefined {
+  const query = req.query as Record<string, unknown> | undefined;
+  const fromQuery = queryCwd(query?.cwd);
+  if (fromQuery) return fromQuery;
+  const body = req.body as Record<string, unknown> | undefined;
+  return queryCwd(body?.cwd);
+}
+
+function queryExpectedLastModified(body: Record<string, unknown>): {
+  value?: string;
+  error?: string;
+} {
+  if (!('expectedLastModified' in body) || body.expectedLastModified === undefined) {
+    return {};
+  }
+  const value = body.expectedLastModified;
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    return { error: 'expectedLastModified must be an ISO timestamp string' };
+  }
+  return { value };
+}
+
+function queryExpectedAbsolutePath(body: Record<string, unknown>): {
+  value?: string;
+  error?: string;
+} {
+  if (!('expectedAbsolutePath' in body) || body.expectedAbsolutePath === undefined) {
+    return {};
+  }
+  const value = body.expectedAbsolutePath;
+  if (typeof value !== 'string' || value.trim() === '') {
+    return { error: 'expectedAbsolutePath must be a non-empty string' };
+  }
+  return { value };
+}
+
+function assertExpectedAbsolutePath(
+  pathEntryId: string,
+  cwd: string | undefined,
+  expected?: string,
+): void {
+  if (expected === undefined) return;
+  const resolvedLocation = resolveConfigLocation(pathEntryId, cwd);
+  if (!resolvedLocation.ok) {
+    throw new SafeWriteError(resolvedLocation.message, resolvedLocation.status);
+  }
+  const { location } = resolvedLocation;
+  const physical = canonicalizePath(location.physicalPath);
+  const expectedPath = canonicalizePath(expected);
+  const matchesDisplay = expected === location.absolutePath;
+  if (!matchesDisplay && physical !== expectedPath) {
+    throw new SafeWriteError(
+      `Resolved write target "${location.absolutePath}" does not match expected path "${expected}"`,
+      409,
+    );
+  }
+}
+
 function sendWriteError(res: Response, err: unknown, code = 'write_failed'): void {
   if (err instanceof SafeWriteError) {
     const errors = (err as SafeWriteError & { errors?: unknown }).errors;
-    res.status(err.statusCode).json({ error: code, message: err.message, errors });
+    const errorCode = err.statusCode === 409 ? 'conflict' : code;
+    res.status(err.statusCode).json({ error: errorCode, message: err.message, errors });
     return;
   }
   res.status(500).json({
@@ -31,34 +95,45 @@ router.get('/:pathEntryId', (req, res) => {
   const { pathEntryId } = req.params;
   const cwd = queryCwd(req.query.cwd);
 
-  const row = getEntryById(pathEntryId);
-  if (!row) {
-    res.status(404).json({ error: 'not_found', message: `Path entry "${pathEntryId}" not found` });
-    return;
-  }
-
-  const absolutePath = resolvePath(row.path, cwd);
-  if (!existsSync(absolutePath)) {
-    res.status(404).json({
-      error: 'file_not_found',
-      message: `Resolved path "${absolutePath}" does not exist on disk`,
+  const resolved = resolveConfigLocation(pathEntryId, cwd);
+  if (!resolved.ok) {
+    res.status(resolved.status).json({
+      error: resolved.error,
+      message: resolved.message,
       pathEntryId,
-      absolutePath,
     });
     return;
   }
 
-  const result = readConfig({ pathEntryId, absolutePath, scope: row.scope, agent: row.agent });
+  const { location } = resolved;
+  if (!existsSync(location.physicalPath)) {
+    res.status(404).json({
+      error: 'file_not_found',
+      message: `Resolved path "${location.physicalPath}" does not exist on disk`,
+      pathEntryId,
+      absolutePath: location.absolutePath,
+    });
+    return;
+  }
+
+  const result = readConfig({
+    pathEntryId,
+    absolutePath: location.absolutePath,
+    scope: location.scope,
+    agent: location.agent,
+    virtual: projectionFromVirtual(location.virtual),
+  });
   res.status(200).json({
     ...result,
-    firstSeenAt: getDiscoveredFile(absolutePath)?.first_seen_at,
+    firstSeenAt: getDiscoveredFile(location.absolutePath)?.first_seen_at,
   });
 });
 
 /** Replace the whole file (raw editor). */
 router.patch('/:pathEntryId', (req, res) => {
   const { pathEntryId } = req.params;
-  const { content } = req.body as { content?: unknown };
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const { content } = body;
 
   if (typeof content !== 'string') {
     res.status(400).json({
@@ -68,8 +143,25 @@ router.patch('/:pathEntryId', (req, res) => {
     return;
   }
 
+  const expected = queryExpectedLastModified(body);
+  if (expected.error) {
+    res.status(400).json({ error: 'invalid_body', message: expected.error });
+    return;
+  }
+  const expectedTarget = queryExpectedAbsolutePath(body);
+  if (expectedTarget.error) {
+    res.status(400).json({ error: 'invalid_body', message: expectedTarget.error });
+    return;
+  }
+
   try {
-    res.status(200).json(safeWrite(pathEntryId, content, 'user_json', queryCwd(req.query.cwd)));
+    const cwd = requestCwd(req);
+    assertExpectedAbsolutePath(pathEntryId, cwd, expectedTarget.value);
+    res.status(200).json(
+      safeWrite(pathEntryId, content, 'user_json', cwd, {
+        expectedLastModified: expected.value,
+      }),
+    );
   } catch (err) {
     sendWriteError(res, err);
   }
@@ -92,7 +184,7 @@ function parseServer(value: unknown): NormalizedServer | null {
       ),
     );
   };
-  return {
+  const server: NormalizedServer = {
     name: v.name,
     transport: transport as NormalizedServer['transport'],
     command: typeof v.command === 'string' ? v.command : undefined,
@@ -102,6 +194,10 @@ function parseServer(value: unknown): NormalizedServer | null {
     headers: record(v.headers),
     enabled: v.enabled !== false,
   };
+  if (Object.prototype.hasOwnProperty.call(v, 'oauth') && v.oauth !== undefined) {
+    server.oauth = v.oauth as NormalizedServer['oauth'];
+  }
+  return server;
 }
 
 /**
@@ -111,7 +207,7 @@ function parseServer(value: unknown): NormalizedServer | null {
  */
 router.post('/:pathEntryId/servers', (req, res) => {
   const { pathEntryId } = req.params;
-  const body = req.body as Record<string, unknown>;
+  const body = (req.body ?? {}) as Record<string, unknown>;
   let operation: ServerOperation | null = null;
 
   if (body.op === 'upsert') {
@@ -138,35 +234,65 @@ router.post('/:pathEntryId/servers', (req, res) => {
     return;
   }
 
+  const expected = queryExpectedLastModified(body);
+  if (expected.error) {
+    res.status(400).json({ error: 'invalid_body', message: expected.error });
+    return;
+  }
+  const expectedTarget = queryExpectedAbsolutePath(body);
+  if (expectedTarget.error) {
+    res.status(400).json({ error: 'invalid_body', message: expectedTarget.error });
+    return;
+  }
+
   const trigger = body.trigger === 'sync' ? 'sync' : 'user_form';
   try {
-    res
-      .status(200)
-      .json(applyServerChange(pathEntryId, operation, trigger, queryCwd(req.query.cwd)));
+    const cwd = requestCwd(req);
+    assertExpectedAbsolutePath(pathEntryId, cwd, expectedTarget.value);
+    res.status(200).json(
+      applyServerChange(pathEntryId, operation, trigger, cwd, {
+        expectedLastModified: expected.value,
+      }),
+    );
   } catch (err) {
     sendWriteError(res, err);
   }
 });
 
+/** Never expose unrelated Claude projects or global settings from physical history. */
+function historyContent(virtual: VirtualConfigTarget | undefined, content: string): string {
+  if (virtual?.kind !== 'claude-local-project') return content;
+  try {
+    return claudeProjectionEditText(content, virtual.workspaceDir);
+  } catch {
+    return '';
+  }
+}
+
 router.get('/:pathEntryId/history', (req, res) => {
   const { pathEntryId } = req.params;
 
-  const row = getEntryById(pathEntryId);
-  if (!row) {
-    res.status(404).json({ error: 'not_found', message: `Path entry "${pathEntryId}" not found` });
+  const resolved = resolveConfigLocation(pathEntryId, requestCwd(req));
+  if (!resolved.ok) {
+    res.status(resolved.status).json({ error: resolved.error, message: resolved.message });
     return;
   }
 
-  const entries = getHistory(pathEntryId);
+  const absolutePath = canonicalizePath(resolved.location.physicalPath);
+  const entries = getHistory(pathEntryId, absolutePath);
 
-  const mapped = entries.map((e) => ({
-    id: e.id,
-    writtenAt: e.written_at,
-    trigger: e.triggered_by,
-    backupPath: e.backup_path,
-    contentBeforePreview: e.content_before.slice(0, 200),
-    contentAfterPreview: e.content_after.slice(0, 200),
-  }));
+  const mapped = entries.map((e) => {
+    const contentBefore = historyContent(resolved.location.virtual, e.content_before);
+    const contentAfter = historyContent(resolved.location.virtual, e.content_after);
+    return {
+      id: e.id,
+      writtenAt: e.written_at,
+      trigger: e.triggered_by,
+      backupPath: e.backup_path,
+      contentBeforePreview: contentBefore.slice(0, 200),
+      contentAfterPreview: contentAfter.slice(0, 200),
+    };
+  });
 
   res.status(200).json({ pathEntryId, entries: mapped });
 });
@@ -174,14 +300,19 @@ router.get('/:pathEntryId/history', (req, res) => {
 router.get('/:pathEntryId/history/:writeLogId', (req, res) => {
   const { pathEntryId, writeLogId } = req.params;
 
-  const row = getEntryById(pathEntryId);
-  if (!row) {
-    res.status(404).json({ error: 'not_found', message: `Path entry "${pathEntryId}" not found` });
+  const resolved = resolveConfigLocation(pathEntryId, requestCwd(req));
+  if (!resolved.ok) {
+    res.status(resolved.status).json({ error: resolved.error, message: resolved.message });
     return;
   }
 
+  const targetPath = canonicalizePath(resolved.location.physicalPath);
   const entry = getWriteLogById(Number(writeLogId));
-  if (!entry || entry.path_entry_id !== pathEntryId) {
+  if (
+    !entry ||
+    entry.path_entry_id !== pathEntryId ||
+    canonicalizePath(entry.absolute_path) !== targetPath
+  ) {
     res.status(404).json({ error: 'not_found', message: 'Write log entry not found' });
     return;
   }
@@ -190,28 +321,34 @@ router.get('/:pathEntryId/history/:writeLogId', (req, res) => {
     id: entry.id,
     writtenAt: entry.written_at,
     trigger: entry.triggered_by,
-    contentBefore: entry.content_before,
-    contentAfter: entry.content_after,
+    contentBefore: historyContent(resolved.location.virtual, entry.content_before),
+    contentAfter: historyContent(resolved.location.virtual, entry.content_after),
   });
 });
 
 router.post('/:pathEntryId/history/:writeLogId/restore', (req, res) => {
   const { pathEntryId, writeLogId } = req.params;
 
-  const row = getEntryById(pathEntryId);
-  if (!row) {
-    res.status(404).json({ error: 'not_found', message: `Path entry "${pathEntryId}" not found` });
+  const cwd = requestCwd(req);
+  const resolved = resolveConfigLocation(pathEntryId, cwd);
+  if (!resolved.ok) {
+    res.status(resolved.status).json({ error: resolved.error, message: resolved.message });
     return;
   }
 
+  const targetPath = canonicalizePath(resolved.location.physicalPath);
   const entry = getWriteLogById(Number(writeLogId));
-  if (!entry || entry.path_entry_id !== pathEntryId) {
+  if (
+    !entry ||
+    entry.path_entry_id !== pathEntryId ||
+    canonicalizePath(entry.absolute_path) !== targetPath
+  ) {
     res.status(404).json({ error: 'not_found', message: 'Write log entry not found' });
     return;
   }
 
   try {
-    res.status(200).json(safeWrite(pathEntryId, entry.content_after, 'restore'));
+    res.status(200).json(safeWrite(pathEntryId, entry.content_after, 'restore', cwd));
   } catch (err) {
     sendWriteError(res, err, 'restore_failed');
   }

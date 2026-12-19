@@ -8,11 +8,9 @@ interface SettingRow {
 
 const DEFAULTS: Record<string, string> = {
   api_port: '3001',
-  ui_port: '3000',
   backup_retention: '10',
-  backup_dir: '~/.config/aidit/backups',
-  project_scan_enabled: 'false',
   project_scan_dirs: '[]',
+  active_project_dir: 'null',
 };
 
 const upsertStmt = prepare<object>(`
@@ -37,6 +35,18 @@ export function initDefaultSettings(): void {
       }
     }
   });
+}
+
+export function getDefaultSettings(): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    try {
+      result[key] = JSON.parse(value);
+    } catch {
+      result[key] = value;
+    }
+  }
+  return result;
 }
 
 export function getSetting<T = string>(key: string): T | undefined {
