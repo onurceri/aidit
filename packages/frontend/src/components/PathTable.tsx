@@ -19,8 +19,7 @@ interface PathTableProps {
 }
 
 type EditingField =
-  | { entryId: string; field: 'label' | 'path' | 'agent' }
-  | { entryId: string; field: 'type' };
+  { entryId: string; field: 'label' | 'path' | 'agent' } | { entryId: string; field: 'type' };
 
 const TYPE_OPTIONS: PathEntry['type'][] = ['mcp-config', 'skills-dir', 'unknown'];
 

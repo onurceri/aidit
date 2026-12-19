@@ -35,11 +35,7 @@ export interface ScanFullEvent {
 }
 
 export type WsEvent =
-  | ConfigChangedEvent
-  | ConfigAddedEvent
-  | ConfigRemovedEvent
-  | RegistryUpdatedEvent
-  | ScanFullEvent;
+  ConfigChangedEvent | ConfigAddedEvent | ConfigRemovedEvent | RegistryUpdatedEvent | ScanFullEvent;
 
 const clients = new Set<WebSocket>();
 
