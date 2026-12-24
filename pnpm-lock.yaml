@@ -111,7 +111,7 @@ importers:
         version: 9.0.0
       diff2html:
         specifier: ^3.8.17
-        version: 3.8.17
+        version: 3.8.18
       highlight.js:
         specifier: ^11.13.0
         version: 11.13.0
@@ -1423,8 +1423,8 @@ packages:
   didyoumean@1.2.2:
     resolution: {integrity: sha512-gxtyfqMg7GKyhQmb056K7M3xszy/myH8w+B4RT+QXBQsvAOdc3XymqDDPHx1BgPgsdAA5SIifona89YtRATDzw==}
 
-  diff2html@3.8.17:
-    resolution: {integrity: sha512-rXokWotqN7fc8vOL/myy8NI3tDd9uOoyHPHUlC+CwUWaSVODB6WMG9yuk90X8tN1dkrNuOv2PnzvC3yaZWXlqQ==}
+  diff2html@3.8.18:
+    resolution: {integrity: sha512-gEv6TloBIz5mnGwHkD0hPU/hrzYnqh5zB9ziTr423T+a2QC7jYAQts/jjLk0d0Bwu5+RLQKYSqGDIlE/RFjGcg==}
     engines: {node: '>=12'}
 
   diff@9.0.0:
@@ -3788,7 +3788,7 @@ snapshots:
 
   didyoumean@1.2.2: {}
 
-  diff2html@3.8.17:
+  diff2html@3.8.18:
     dependencies:
       '@profoundlogic/hogan': 3.0.4
       diff: 9.0.0
