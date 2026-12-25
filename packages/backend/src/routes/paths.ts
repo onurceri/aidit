@@ -16,7 +16,6 @@ import {
 } from '../db/pathRegistry.js';
 import { resolvePath, isGlobPattern, expandGlob } from '../scanner/pathResolver.js';
 import { reinitializeWatcher } from '../watcher/fileWatcher.js';
-import { broadcast } from '../watcher/wsServer.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -89,13 +88,10 @@ function pruneRegistryBackups(current: string): void {
 }
 
 function asyncReinit(): void {
-  reinitializeWatcher()
-    .then(() => {
-      broadcast({ event: 'registry:updated', timestamp: new Date().toISOString() });
-    })
-    .catch((err: unknown) => {
-      console.error('[paths] watcher reinit error:', err);
-    });
+  // The watcher itself announces registry:updated once it is live again.
+  reinitializeWatcher().catch((err: unknown) => {
+    console.error('[paths] watcher reinit error:', err);
+  });
 }
 
 router.get('/', (_req, res) => {

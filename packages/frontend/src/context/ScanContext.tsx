@@ -1,6 +1,22 @@
-import { createContext, useReducer, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useReducer,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { fetchScan, type ScanResult, ApiError } from '../api/client';
 import { setHomeDir } from '../lib/paths';
+import { useWatcher } from '../hooks/useWatcher';
+import {
+  createDebouncer,
+  trackConnection,
+  RESCAN_EVENTS,
+  RESCAN_MAX_WAIT_MS,
+  RESCAN_WAIT_MS,
+} from '../lib/liveRescan';
 
 interface ScanState {
   scanResult: ScanResult | null;
@@ -24,7 +40,8 @@ const initialState: ScanState = {
 function scanReducer(state: ScanState, action: ScanAction): ScanState {
   switch (action.type) {
     case 'FETCH_START':
-      return { ...state, loading: true, error: null };
+      // An earlier failure stays visible until a rescan succeeds, so it doesn't flicker.
+      return { ...state, loading: true, error: state.scanResult ? state.error : null };
     case 'FETCH_SUCCESS':
       return {
         scanResult: action.payload,
@@ -120,5 +137,28 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  return <ScanContext.Provider value={{ ...state, refresh }}>{children}</ScanContext.Provider>;
+  // Live updates: this provider is the only place that rescans on watcher events.
+  const { status, subscribe, unsubscribe } = useWatcher();
+  const scheduleRef = useRef<() => void>(() => {});
+  const missedEventsRef = useRef(false);
+
+  useEffect(() => {
+    const debouncer = createDebouncer(() => void refresh(), RESCAN_WAIT_MS, RESCAN_MAX_WAIT_MS);
+    scheduleRef.current = debouncer.schedule;
+    for (const event of RESCAN_EVENTS) subscribe(event, debouncer.schedule);
+    return () => {
+      for (const event of RESCAN_EVENTS) unsubscribe(event, debouncer.schedule);
+      debouncer.cancel();
+    };
+  }, [refresh, subscribe, unsubscribe]);
+
+  useEffect(() => {
+    const next = trackConnection(missedEventsRef.current, status);
+    missedEventsRef.current = next.missed;
+    if (next.rescan) scheduleRef.current();
+  }, [status]);
+
+  const value = useMemo(() => ({ ...state, refresh }), [state, refresh]);
+
+  return <ScanContext.Provider value={value}>{children}</ScanContext.Provider>;
 }

@@ -9,6 +9,7 @@ import type { DialectId } from './dialects.js';
 
 export type {
   ConfigFormat,
+  DialectCapabilities,
   McpTransport,
   ScanError,
   SkillFile,

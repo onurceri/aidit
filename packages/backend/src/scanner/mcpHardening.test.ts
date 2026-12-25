@@ -8,6 +8,7 @@ describe('extractMcp hardening', () => {
       dialect: null,
       canAddServers: false,
       canToggleServers: false,
+      capabilities: null,
       servers: [],
     });
     expect(extractMcp({ mcpServers: 'oops' }, 'mcp-servers')).toMatchObject({

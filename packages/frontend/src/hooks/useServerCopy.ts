@@ -1,0 +1,123 @@
+import { useCallback, useState } from 'react';
+import { changeServer, toServerInput, type ConfigResult, type McpServer } from '../api/client';
+import { useToast } from '../context/ToastContext';
+import { isConflictError } from '../lib/errors';
+
+/** A copy as previewed: `toConfig` keeps the version the write is checked against. */
+export interface PendingCopy {
+  serverName: string;
+  server: McpServer;
+  existing: McpServer | null;
+  fromConfig: ConfigResult;
+  toConfig: ConfigResult;
+  toLabel: string;
+  losses: string[];
+}
+
+/** "Sync all" as confirmed: the files and server names are fixed when the dialog opens. */
+export interface PendingSync {
+  fromConfig: ConfigResult;
+  toConfig: ConfigResult;
+  toLabel: string;
+  names: string[];
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : 'Failed to copy';
+}
+
+const plural = (count: number) => `${count} server${count !== 1 ? 's' : ''}`;
+
+export function useServerCopy(refresh: () => Promise<void>) {
+  const { addToast } = useToast();
+  const [syncing, setSyncing] = useState(false);
+  const [copyingServer, setCopyingServer] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Map<string, string>>(new Map());
+
+  const resetErrors = useCallback(() => setErrors(new Map()), []);
+
+  const upsert = async (
+    server: McpServer | undefined,
+    to: ConfigResult,
+    expectedLastModified: string,
+  ) => {
+    const input = server ? toServerInput(server) : null;
+    if (!input) throw new Error('Server cannot be copied to another config');
+    return changeServer(
+      to.pathEntryId,
+      { op: 'upsert', server: input, trigger: 'sync' },
+      expectedLastModified,
+      to.absolutePath,
+    );
+  };
+
+  const copy = async ({ serverName, server, toConfig, toLabel }: PendingCopy) => {
+    setCopyingServer(serverName);
+    try {
+      await upsert(server, toConfig, toConfig.lastModified);
+      setErrors((prev) => {
+        const next = new Map(prev);
+        next.delete(serverName);
+        return next;
+      });
+      addToast('success', `Copied "${serverName}" to ${toLabel}`);
+      await refresh();
+    } catch (err) {
+      setErrors((prev) => new Map(prev).set(serverName, errorMessage(err)));
+      if (isConflictError(err)) {
+        addToast(
+          'warning',
+          'The destination config changed on disk. Refreshed the latest version — review and retry.',
+        );
+        await refresh();
+      }
+    } finally {
+      setCopyingServer(null);
+    }
+  };
+
+  const syncAll = async ({ fromConfig, toConfig, toLabel, names }: PendingSync) => {
+    setSyncing(true);
+    setErrors(new Map());
+
+    let successCount = 0;
+    let failCount = 0;
+    let stoppedOnConflict = false;
+    let expectedLastModified = toConfig.lastModified;
+
+    for (const name of names) {
+      try {
+        const server = fromConfig.mcpServers.find((s) => s.name === name);
+        const result = await upsert(server, toConfig, expectedLastModified);
+        expectedLastModified = result.lastModified;
+        successCount++;
+      } catch (err) {
+        setErrors((prev) => new Map(prev).set(name, errorMessage(err)));
+        failCount++;
+        if (isConflictError(err)) {
+          stoppedOnConflict = true;
+          break;
+        }
+      }
+    }
+
+    setSyncing(false);
+    await refresh();
+
+    if (stoppedOnConflict) {
+      addToast(
+        'warning',
+        `Synced ${plural(successCount)} before the destination config changed on disk. Review the latest version and retry.`,
+      );
+    } else if (failCount === 0) {
+      addToast('success', `Synced ${plural(successCount)} to ${toLabel}`);
+    } else {
+      addToast(
+        'warning',
+        `${successCount}/${successCount + failCount} servers synced. ${failCount} failed.`,
+      );
+    }
+  };
+
+  return { syncing, copyingServer, errors, resetErrors, copy, syncAll };
+}

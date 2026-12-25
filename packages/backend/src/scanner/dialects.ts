@@ -8,7 +8,7 @@
  * layouts and knows how to decode an entry into a normalized `McpServer` and how to
  * encode a normalized server back into an entry.
  */
-import type { McpServer, McpTransport } from './types.js';
+import type { DialectCapabilities, McpServer, McpTransport } from './types.js';
 
 export type DialectId =
   | 'mcp-servers'
@@ -81,6 +81,8 @@ export interface Dialect {
   shape: 'record' | 'array';
   /** Whether entries carry an enable/disable flag aidit can flip. */
   toggle: boolean;
+  /** Must match what `encode` + `decode` preserve; see dialectCapabilities.test.ts. */
+  capabilities: DialectCapabilities;
   /** Content-based detection for configs whose agent is unknown. */
   matches?: (collection: unknown) => boolean;
   decode(name: string, raw: Raw, root: Raw): DecodedServer;
@@ -89,6 +91,15 @@ export interface Dialect {
   /** Mutates `entry` (and possibly `root`) so the server is enabled/disabled. */
   setEnabled?(entry: Raw, enabled: boolean, name: string, root: Raw): void;
 }
+
+const ALL_FIELDS = { env: true, headers: true };
+const FULL: DialectCapabilities = { stdio: ALL_FIELDS, remote: ALL_FIELDS, sse: 'supported' };
+/** Env only for local servers, headers only for remote ones, and no legacy SSE. */
+const SPLIT_HTTP_ONLY: DialectCapabilities = {
+  stdio: { env: true, headers: false },
+  remote: { env: false, headers: true },
+  sse: 'unsupported',
+};
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -216,6 +227,7 @@ const mcpServers: Dialect = {
   collections: [['mcpServers']],
   shape: 'record',
   toggle: true,
+  capabilities: FULL,
   matches: isRecord,
   decode(name, raw, root) {
     const { command, args } = splitCommand(raw);
@@ -299,6 +311,7 @@ const vscode: Dialect = {
   collections: [['servers'], ['mcp', 'servers']],
   shape: 'record',
   toggle: false,
+  capabilities: FULL,
   matches: (c) => everyEntry(c, (e) => 'type' in e || 'command' in e || 'url' in e),
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
@@ -341,6 +354,7 @@ const opencode: Dialect = {
   collections: [['mcp']],
   shape: 'record',
   toggle: true,
+  capabilities: SPLIT_HTTP_ONLY,
   matches: (c) =>
     everyEntry(
       c,
@@ -378,14 +392,12 @@ const opencode: Dialect = {
           type: 'local',
           command: [server.command ?? '', ...(args ?? [])],
           environment: optionalRecord(server.env, existing?.environment),
-          headers: optionalRecord(server.headers, existing?.headers),
           enabled: server.enabled,
         })
       : merge(existing, managedKeys, {
           type: 'remote',
           url: server.url,
           headers: optionalRecord(server.headers, existing?.headers),
-          environment: optionalRecord(server.env, existing?.environment),
           enabled: server.enabled,
         });
   },
@@ -400,6 +412,7 @@ const crush: Dialect = {
   collections: [['mcp']],
   shape: 'record',
   toggle: true,
+  capabilities: FULL,
   matches: (c) => everyEntry(c, (e) => e.type === 'stdio' || e.type === 'http' || e.type === 'sse'),
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
@@ -445,6 +458,7 @@ const codex: Dialect = {
   collections: [['mcp_servers']],
   shape: 'record',
   toggle: true,
+  capabilities: SPLIT_HTTP_ONLY,
   matches: isRecord,
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
@@ -467,11 +481,9 @@ const codex: Dialect = {
           command: server.command,
           args: optionalStringArray(server.args, existing?.args),
           env: optionalRecord(server.env, existing?.env),
-          http_headers: optionalRecord(server.headers, existing?.http_headers),
         })
       : merge(existing, managedKeys, {
           url: server.url,
-          env: optionalRecord(server.env, existing?.env),
           http_headers: optionalRecord(server.headers, existing?.http_headers),
         });
   },
@@ -487,6 +499,7 @@ const zed: Dialect = {
   collections: [['context_servers']],
   shape: 'record',
   toggle: false,
+  capabilities: { ...FULL, sse: 'url-inferred' },
   matches: isRecord,
   decode(_name, raw) {
     // Legacy: { command: { path, args, env } }
@@ -557,6 +570,7 @@ const goose: Dialect = {
   collections: [['extensions']],
   shape: 'record',
   toggle: true,
+  capabilities: FULL,
   matches: (c) => everyEntry(c, (e) => typeof e.type === 'string'),
   decode(_name, raw) {
     const type = typeof raw.type === 'string' ? raw.type : '';
@@ -613,6 +627,7 @@ const continueDev: Dialect = {
   collections: [['mcpServers']],
   shape: 'array',
   toggle: false,
+  capabilities: FULL,
   matches: Array.isArray,
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
@@ -665,6 +680,7 @@ const pi: Dialect = {
   collections: [['mcpServers']],
   shape: 'record',
   toggle: true,
+  capabilities: SPLIT_HTTP_ONLY,
   decode(_name, raw) {
     if (isPiOverrideEntry(raw)) {
       return {
@@ -737,6 +753,7 @@ const hermes: Dialect = {
   collections: [['mcp_servers']],
   shape: 'record',
   toggle: true,
+  capabilities: SPLIT_HTTP_ONLY,
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
     const url = str(raw.url);
@@ -795,6 +812,7 @@ const vibe: Dialect = {
   collections: [['mcp_servers']],
   shape: 'array',
   toggle: false,
+  capabilities: FULL,
   matches: Array.isArray,
   decode(_name, raw) {
     const { command, args } = splitCommand(raw);
@@ -961,6 +979,16 @@ export function dialectForFile(absolutePath: string): DialectId | null {
   if (lower.endsWith('.toml')) return 'codex';
   if (lower.endsWith('/.vscode/mcp.json')) return 'vscode';
   return null;
+}
+
+export function dialectCapabilities(
+  dialect: Dialect,
+  options: DialectOptions,
+): DialectCapabilities {
+  // `serverUrl` entries carry no `type`, so SSE is read back from the URL.
+  return dialect.id === 'mcp-servers' && options.remoteUrlKey === 'serverUrl'
+    ? { ...dialect.capabilities, sse: 'url-inferred' }
+    : dialect.capabilities;
 }
 
 /** The generic `mcpServers` layout only gets a toggle for agents known to honour `disabled`. */

@@ -80,7 +80,7 @@ export function Tools() {
         <div className="card px-6 py-16 flex items-center justify-center">
           <Loader className="w-5 h-5 text-fg-2 animate-spin" />
         </div>
-      ) : error || !scanResult ? (
+      ) : !scanResult ? (
         <div className="card">
           <EmptyState icon={AlertTriangle} title="Couldn't load scan results">
             {error ?? 'No scan result available.'}
