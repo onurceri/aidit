@@ -29,6 +29,7 @@ export function JsonEditor({
   const onDirtyChangeRef = useRef(onDirtyChange);
   const readOnlyRef = useRef(readOnly);
   const savingRef = useRef(false);
+  const submittedRef = useRef('');
   const savedTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   onSaveRef.current = onSave;
@@ -40,6 +41,8 @@ export function JsonEditor({
   // Reset the editor when the caller switches to a different config/file.
   useEffect(() => {
     if (content === editorContentRef.current) return;
+    // The written file arriving must not replace what was typed during the save.
+    if (savingRef.current && editorContentRef.current !== submittedRef.current) return;
     editorContentRef.current = content;
     setEditorContent(content);
     setSaveStatus('idle');
@@ -66,6 +69,7 @@ export function JsonEditor({
     // even if the editor action closure was registered on mount.
     const current = editorRef.current?.getValue() ?? editorContentRef.current;
     savingRef.current = true;
+    submittedRef.current = current;
     setSaveStatus('saving');
     setSaveError(null);
     try {
