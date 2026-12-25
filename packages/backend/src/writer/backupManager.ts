@@ -179,7 +179,7 @@ export function listBackups(pathEntryId: string, absolutePath?: string): BackupE
   return mergeBackups(groups);
 }
 
-function normalizeRetention(value: unknown): number {
+export function normalizeRetention(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.floor(value);
   }
