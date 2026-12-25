@@ -1,22 +1,34 @@
 import {
   canToggle,
   collectionStatus,
+  dialectCapabilities,
   resolveDialect,
   getCollection,
   toMcpServer,
   type DialectId,
   type DialectOptions,
 } from './dialects.js';
-import type { McpServer } from './types.js';
+import type { DialectCapabilities, McpServer } from './types.js';
 
 export interface McpExtraction {
   dialect: DialectId | null;
   canAddServers: boolean;
   canToggleServers: boolean;
+  capabilities: DialectCapabilities | null;
   servers: McpServer[];
 }
 
 type Raw = Record<string, unknown>;
+
+export function noMcp(): McpExtraction {
+  return {
+    dialect: null,
+    canAddServers: false,
+    canToggleServers: false,
+    capabilities: null,
+    servers: [],
+  };
+}
 
 /**
  * Extracts MCP servers from a parsed config.
@@ -28,12 +40,12 @@ export function extractMcp(
   options: DialectOptions = {},
 ): McpExtraction {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { dialect: null, canAddServers: false, canToggleServers: false, servers: [] };
+    return noMcp();
   }
   const root = parsed as Raw;
   const resolved = resolveDialect(root, preferred);
   if (!resolved) {
-    return { dialect: null, canAddServers: false, canToggleServers: false, servers: [] };
+    return noMcp();
   }
 
   const status = collectionStatus(root, resolved.dialect, resolved.path);
@@ -42,6 +54,7 @@ export function extractMcp(
       dialect: resolved.dialect.id,
       canAddServers: false,
       canToggleServers: false,
+      capabilities: dialectCapabilities(resolved.dialect, options),
       servers: [],
     };
   }
@@ -69,6 +82,7 @@ export function extractMcp(
     dialect: resolved.dialect.id,
     canAddServers: true,
     canToggleServers: canToggle(resolved.dialect, options),
+    capabilities: dialectCapabilities(resolved.dialect, options),
     servers,
   };
 }
