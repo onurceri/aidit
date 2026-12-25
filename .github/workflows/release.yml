@@ -32,7 +32,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -84,13 +83,12 @@ jobs:
         run: pnpm build
 
       - name: Publish to npm
+        # Authenticates through npm Trusted Publishing (OIDC), so no token is needed.
         # prepublishOnly would rebuild and retest; CI already did both.
         run: |
           DIST_TAG="latest"
           case "${GITHUB_REF_NAME#v}" in *-*) DIST_TAG="next" ;; esac
           npm publish --tag "$DIST_TAG" --provenance --access public --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub Release
         env:
