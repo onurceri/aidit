@@ -27,14 +27,9 @@ import {
   type BackupEntry,
   type PathEntry,
 } from '../api/client';
+import { formatBytes } from '../lib/format';
 
 type FlatBackup = BackupEntry & { pathEntryId: string; label: string };
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function useDebouncedSave(key: string, delay = 500) {
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
