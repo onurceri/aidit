@@ -14,7 +14,7 @@ export interface PendingCopy {
   losses: string[];
 }
 
-/** "Sync all" as confirmed: the files and server names are fixed when the dialog opens. */
+/** "Copy all" as confirmed: the files and server names are fixed when the dialog opens. */
 export interface PendingSync {
   fromConfig: ConfigResult;
   toConfig: ConfigResult;
@@ -107,14 +107,14 @@ export function useServerCopy(refresh: () => Promise<void>) {
     if (stoppedOnConflict) {
       addToast(
         'warning',
-        `Synced ${plural(successCount)} before the destination config changed on disk. Review the latest version and retry.`,
+        `Copied ${plural(successCount)} before the destination config changed on disk. Review the latest version and retry.`,
       );
     } else if (failCount === 0) {
-      addToast('success', `Synced ${plural(successCount)} to ${toLabel}`);
+      addToast('success', `Copied ${plural(successCount)} to ${toLabel}`);
     } else {
       addToast(
         'warning',
-        `${successCount}/${successCount + failCount} servers synced. ${failCount} failed.`,
+        `${successCount}/${successCount + failCount} servers copied. ${failCount} failed.`,
       );
     }
   };

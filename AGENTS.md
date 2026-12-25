@@ -78,7 +78,7 @@ src/
 src/
   main.tsx, App.tsx       # App is the layout shell; routes registered in App.tsx (paths /, /mcp, /skills, /diff, /tools, /settings, /settings/paths)
   routes/                 # Overview, McpConfig, Skills, DiffSync, Tools, Settings, PathRegistry
-  components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette; page parts in mcp/, diff/, skills/, tools/
+  components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, TextDiff, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette; page parts in mcp/, diff/, skills/, tools/
   context/                # ScanContext, WsContext, ToastContext
   hooks/                  # useScan, useWatcher (event subscription), useEditSession, useUnsavedGuard, useServerCopy, useDialogFocus
   lib/                    # time.ts (relative-time helpers), icons.ts (agent→icon map), mcpPresentation.ts (server badges), monaco.ts (bundles Monaco locally — no CDN)

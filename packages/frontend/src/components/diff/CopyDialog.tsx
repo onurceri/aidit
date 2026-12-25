@@ -69,16 +69,13 @@ export function CopyDialog({ pendingCopy, busy, onConfirm, onCancel }: CopyDialo
               </div>
             ) : null}
             <div className="mt-4">
-              <div className="flex items-center justify-between mb-1.5">
-                <p className="text-xs font-medium text-fg-2">Preview (secrets masked)</p>
-                <p className="text-[11px] text-fg-3">Current destination vs incoming source</p>
-              </div>
+              <p className="text-xs font-medium text-fg-2 mb-1.5">Preview (secrets masked)</p>
               <div className="card overflow-auto max-h-72">
                 <DiffView
                   oldJson={(pendingCopy.existing?.raw ?? {}) as Record<string, unknown>}
                   newJson={pendingCopy.server.raw as Record<string, unknown>}
-                  oldLabel="Current destination"
-                  newLabel="Incoming source"
+                  oldLabel="In the destination now"
+                  newLabel="Server being copied"
                 />
               </div>
             </div>
