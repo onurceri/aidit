@@ -88,6 +88,12 @@ export interface SkillFile {
   sizeBytes: number;
   lastModified: string;
   previewLines: string[];
+  /** Canonical file path with every symlink resolved; equal for skills that are the same file. */
+  realPath?: string;
+  /** True when the skill is reached through a symlink at or below its skills directory. */
+  isSymlink?: boolean;
+  /** True when writing this skill changes a global skill (GET /api/skills only). */
+  requiresGlobalConfirm?: boolean;
 }
 
 export interface ScanError {
