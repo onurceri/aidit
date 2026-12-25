@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/aidit"><img src="https://img.shields.io/npm/v/aidit?style=flat-square&color=18181b&labelColor=52525b" alt="npm version" /></a>
   <a href="https://github.com/onurceri/aidit/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/onurceri/aidit/ci.yml?branch=main&style=flat-square&label=CI&labelColor=52525b" alt="CI status" /></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/node-%E2%89%A5%2022.13-18181b?style=flat-square&labelColor=52525b" alt="Node.js 22.13 or later" /></a>
   <a href="https://github.com/onurceri/aidit/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/aidit?style=flat-square&color=18181b&labelColor=52525b" alt="MIT license" /></a>
 </p>
 
@@ -88,14 +89,27 @@ Read, edit, create and copy skills in global and project folders, including the 
   </picture>
 </p>
 
-### And the rest
+### Check, set up and share from one page
 
-- **Live updates.** Changes made by an agent or another editor appear on their own. Your unsaved edits are kept.
-- **Undo for every write.** Each changed file is backed up first, and configs and skill text can be restored from history.
-- **Bulk add.** Put a template or an existing server into many configs at once, with a preview.
-- **Offline diagnostics.** Find missing commands, empty environment variables and malformed URLs without running anything.
-- **Portable profiles.** Export a set of servers with recognised secrets replaced by placeholders.
-- **Command palette.** Press <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> to jump anywhere.
+The **Tools** page finds missing commands, empty environment variables and malformed URLs without running anything or touching the network. It also walks you through first-time setup, puts a template or an existing server into many configs at once with a preview, and exports a set of servers as a profile with recognised secrets replaced by placeholders.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/onurceri/aidit/main/docs/screenshots/tools.png" />
+    <img src="https://raw.githubusercontent.com/onurceri/aidit/main/docs/screenshots/tools-light.png" alt="Offline diagnostics for every configured MCP server" width="880" />
+  </picture>
+</p>
+
+### And the details
+
+| Feature             | What it does                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| **Live updates**    | Changes made by an agent or another editor appear on their own. Your unsaved edits are kept.    |
+| **History**         | Each changed file is backed up first, and configs and skill text can be restored from the app.  |
+| **Workspaces**      | Switch between project folders in Settings. Project configs and skills follow the one you pick. |
+| **Custom paths**    | Add, disable or restore the locations aidit scans under **Settings → Paths**.                   |
+| **OAuth settings**  | Edit the OAuth fields of remote servers for Claude Code and opencode.                           |
+| **Command palette** | Press <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> to jump anywhere.                                      |
 
 ## Supported agents
 
@@ -151,7 +165,7 @@ Project paths are relative to the active workspace, which is the folder you star
 
 </details>
 
-Something in an unusual place? Add its path under **Settings → Paths**. Missing an agent? [Open an issue](https://github.com/onurceri/aidit/issues/new?template=agent_support.yml) or [add it yourself](https://github.com/onurceri/aidit/blob/main/CONTRIBUTING.md#adding-a-new-agent), usually in a few small edits.
+Missing an agent? [Open an issue](https://github.com/onurceri/aidit/issues/new?template=agent_support.yml) or [add it yourself](https://github.com/onurceri/aidit/blob/main/CONTRIBUTING.md#adding-a-new-agent), usually in a few small edits.
 
 ## Security
 

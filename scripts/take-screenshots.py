@@ -14,6 +14,7 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.error import URLError
@@ -115,11 +116,18 @@ def prepare_diff(page):
     select_by_prefix(selects.nth(1), DIFF_TARGET_PREFIX)
 
 
+def prepare_tools(page):
+    page.get_by_role("tab", name="Diagnostics").click()
+    page.get_by_role("button", name=re.compile("run|check", re.I)).first.click()
+    page.wait_for_load_state("networkidle")
+
+
 PAGES = [
     ("overview", "/", None),
     ("mcp", "/mcp/claude-code", None),
     ("skills", "/skills", None),
     ("diff", "/diff", prepare_diff),
+    ("tools", "/tools", prepare_tools),
 ]
 # The dark version keeps the plain name: the README on npm links to it.
 THEMES = [("dark", ""), ("light", "-light")]
