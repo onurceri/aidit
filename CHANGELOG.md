@@ -5,9 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The latest published npm release is [0.2.0]. Entries under [Unreleased] describe the current checkout and are not published yet.
+Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-25
 
 ### Added
 
@@ -121,6 +123,7 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 - Safe writes with per-file backups, validation, and atomic replace; config history and restore.
 - `aidit start` and `aidit scan` CLI commands.
 
-[Unreleased]: https://github.com/onurceri/aidit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/onurceri/aidit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/onurceri/aidit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/onurceri/aidit/compare/27e1ee64f4eee9652e0e517860cac91f44669bd3...v0.2.0
 [0.1.0]: https://github.com/onurceri/aidit/commit/27e1ee64f4eee9652e0e517860cac91f44669bd3

@@ -22,7 +22,7 @@ Notes for maintainers reviewing pull requests to aidit.
 
 ## Releasing
 
-1. Move `[Unreleased]` entries in `CHANGELOG.md` to a new version section, update the compare links and avoid linking tags that were never pushed. Only `v0.2.0` is tagged publicly, and `0.1.0` links to the root commit `27e1ee64f4eee9652e0e517860cac91f44669bd3`.
+1. Move `[Unreleased]` entries in `CHANGELOG.md` to a new version section, update the compare links and avoid linking tags that were never pushed. Public tags start at `v0.2.0`, and `0.1.0` links to the root commit `27e1ee64f4eee9652e0e517860cac91f44669bd3`.
 2. Bump `version` in `package.json` and update release references in the README and changelog. `bin/aidit.js` reads `VERSION` from `package.json`, so there is no separate constant to update.
 3. Commit (`chore(release): vX.Y.Z`), tag `vX.Y.Z`, and push the tag. The release workflow verifies that the tag matches `package.json` and that `CHANGELOG.md` has notes for the version, then builds, tests, publishes to npm with provenance and creates the GitHub Release. Prereleases use the npm `next` tag.
 4. Update `homebrew/aidit.rb` with the new tarball URL and its `sha256`.

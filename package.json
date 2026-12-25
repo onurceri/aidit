@@ -1,6 +1,6 @@
 {
   "name": "aidit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local dashboard for managing MCP servers and agent skills across Claude Code, Codex, Cursor, Copilot, VS Code and 30 more AI coding tools. Localhost only, no cloud, no telemetry.",
   "keywords": [
     "mcp",
