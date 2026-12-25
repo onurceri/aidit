@@ -72,13 +72,13 @@ CI runs all of these on every pull request. Run them locally before pushing:
 pnpm format:check   # Prettier (pnpm format to fix)
 pnpm lint           # ESLint (flat config in eslint.config.js)
 pnpm typecheck      # tsc --noEmit in both packages
-pnpm test           # Vitest (backend)
+pnpm test           # Vitest (backend and frontend)
 pnpm build          # production build of both packages
 ```
 
 CI also runs a `pack-smoke` job that installs the packed tarball in isolation and smoke tests `aidit --help`, `aidit --version`, `aidit scan` and the server health endpoint.
 
-Tests live next to the code as `*.test.ts`. `packages/backend/src/test/setup.ts` sets a temporary `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and `AIDIT_DB_PATH=:memory:` before modules load. Keep new tests on temporary directories and never read or write real agent configs.
+Tests live next to the code as `*.test.ts`. `packages/backend/src/test/setup.ts` sets a temporary `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and `AIDIT_DB_PATH=:memory:` before modules load. Keep new tests on temporary directories and never read or write real agent configs. Frontend tests run in the Node environment without a DOM, so stub browser globals with `vi.stubGlobal`.
 
 Scan result types shared by both packages live in `packages/shared/scan.d.ts`. Update that contract when scan output changes. The backend specializes it with the dialect id union and the frontend uses the general string form.
 

@@ -60,7 +60,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm --filter @aidit/backend exec vitest run",
+    "test": "pnpm -r run test",
     "format:check": "prettier --check .",
     "prepublishOnly": "pnpm build && pnpm test"
   },
