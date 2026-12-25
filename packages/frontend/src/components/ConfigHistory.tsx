@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useId } from 'react';
 import {
   X,
   Loader,
@@ -18,6 +18,7 @@ import 'diff2html/bundles/css/diff2html.min.css';
 import { JsonEditor } from './JsonEditor';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../context/ToastContext';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   fetchConfigHistory,
   fetchConfigHistoryDetail,
@@ -255,12 +256,27 @@ export function ConfigHistory({
     setRestoreError(null);
   }, []);
 
+  const titleId = useId();
+  const dialogRef = useDialogFocus(true, onClose);
+
   const hasEntries = entries.length > 0;
   const compareEnabled = selectedIds.size === 2;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-3xl max-h-[90vh] bg-surface border border-border rounded-md shadow-md flex flex-col">
+    <div
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="w-full max-w-3xl max-h-[90vh] bg-surface border border-border rounded-md shadow-md flex flex-col"
+      >
         <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
           {viewState !== 'timeline' ? (
             <button onClick={handleBack} className="btn-icon" aria-label="Back to timeline">
@@ -268,7 +284,9 @@ export function ConfigHistory({
             </button>
           ) : null}
           <History className="w-4 h-4 text-fg-2 flex-shrink-0" />
-          <span className="text-sm font-semibold text-fg truncate">{configLabel}</span>
+          <span id={titleId} className="text-sm font-semibold text-fg truncate">
+            {configLabel}
+          </span>
           <span className="text-xs text-fg-2">History</span>
           <button onClick={onClose} className="ml-auto btn-icon" aria-label="Close history">
             <X className="w-4 h-4" />
