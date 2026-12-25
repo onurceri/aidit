@@ -22,6 +22,13 @@ export interface BulkPlan {
   conflicts: PlannedOperation[];
 }
 
+/** A plan as the user saw it when the confirmation opened. */
+export interface ConfirmedPlan {
+  plan: BulkPlan;
+  description: string;
+  confirmLabel: string;
+}
+
 export interface ApplyOperationResult {
   targetLabel: string;
   targetPath: string;

@@ -32,6 +32,7 @@ import {
   planBulkApply,
   type BulkApplyResult,
   type ConflictMode,
+  type ConfirmedPlan,
 } from '../../lib/bulkApply';
 import { displayPath } from '../../lib/paths';
 import { relativeTime } from '../../lib/time';
@@ -96,7 +97,9 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
   const [active, setActive] = useState<ActiveProfile | null>(null);
   const [selectedTargets, setSelectedTargets] = useState<Set<string>>(new Set());
   const [conflictMode, setConflictMode] = useState<ConflictMode>('skip');
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Snapshot taken when the dialog opens: a background rescan must not change what
+  // gets written, nor the versions the stale-write check compares against.
+  const [confirmed, setConfirmed] = useState<ConfirmedPlan | null>(null);
   const [applying, setApplying] = useState(false);
   const [lastResult, setLastResult] = useState<BulkApplyResult | null>(null);
 
@@ -134,7 +137,7 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
   ) {
     setActive({ profile: redactProfile(profile).profile, redactedFields, warnings, origin });
     setLastResult(null);
-    setConfirmOpen(false);
+    setConfirmed(null);
   }
 
   function handleCreatePreview() {
@@ -219,10 +222,10 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
   }
 
   async function handleConfirmApply() {
-    if (!active || pending === 0) return;
+    if (!active || !confirmed) return;
     setApplying(true);
     try {
-      const result = await applyBulkPlan(plan);
+      const result = await applyBulkPlan(confirmed.plan);
       setLastResult(result);
       await refresh();
       if (result.failed === 0) {
@@ -240,11 +243,11 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
       addToast('error', err instanceof Error ? err.message : 'Profile apply failed');
     } finally {
       setApplying(false);
-      setConfirmOpen(false);
+      setConfirmed(null);
     }
   }
 
-  const pendingOps = plan.operations.filter(
+  const pendingOps = confirmed?.plan.operations.filter(
     (op) => op.action === 'add' || op.action === 'overwrite',
   );
   const placeholders = active ? uniqueEnvRefsInProfile(active.profile) : [];
@@ -479,7 +482,13 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
               </p>
               <button
                 type="button"
-                onClick={() => setConfirmOpen(true)}
+                onClick={() =>
+                  setConfirmed({
+                    plan,
+                    description: `Write ${pending} server change${pending === 1 ? '' : 's'} to ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`,
+                    confirmLabel: `Apply ${pending} change${pending === 1 ? '' : 's'}`,
+                  })
+                }
                 disabled={pending === 0 || applying}
                 className="btn-primary"
               >
@@ -569,21 +578,22 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
       </div>
 
       <ConfirmApplyModal
-        open={confirmOpen}
+        open={confirmed !== null}
         title={`Apply profile "${active?.profile.name ?? ''}"`}
-        description={`Write ${pending} server change${pending === 1 ? '' : 's'} to ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`}
-        confirmLabel={`Apply ${pending} change${pending === 1 ? '' : 's'}`}
+        description={confirmed?.description}
+        confirmLabel={confirmed?.confirmLabel}
         busy={applying}
         onConfirm={handleConfirmApply}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => setConfirmed(null)}
       >
         <p className="text-xs text-fg-2">
-          {plan.add.length} new server{plan.add.length === 1 ? '' : 's'} will be added
-          {plan.overwrite.length > 0
-            ? ` and ${plan.overwrite.length} existing server${plan.overwrite.length === 1 ? '' : 's'} will be overwritten.`
+          {confirmed?.plan.add.length ?? 0} new server{confirmed?.plan.add.length === 1 ? '' : 's'}{' '}
+          will be added
+          {(confirmed?.plan.overwrite.length ?? 0) > 0
+            ? ` and ${confirmed?.plan.overwrite.length ?? 0} existing server${confirmed?.plan.overwrite.length === 1 ? '' : 's'} will be overwritten.`
             : '.'}
-          {plan.skipConflict.length > 0
-            ? ` ${plan.skipConflict.length} name conflict${plan.skipConflict.length === 1 ? '' : 's'} will be skipped.`
+          {(confirmed?.plan.skipConflict.length ?? 0) > 0
+            ? ` ${confirmed?.plan.skipConflict.length ?? 0} name conflict${confirmed?.plan.skipConflict.length === 1 ? '' : 's'} will be skipped.`
             : ''}{' '}
           A backup is kept for every file write.
         </p>
@@ -598,7 +608,7 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
           </p>
         ) : null}
         <div className="rounded-md border border-border divide-y divide-border max-h-56 overflow-y-auto">
-          {pendingOps.map((op, index) => (
+          {pendingOps?.map((op, index) => (
             <div
               key={`${op.target.key}:${op.server.name}:${index}`}
               className="px-3 py-1.5 text-xs"

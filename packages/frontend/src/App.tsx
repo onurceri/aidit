@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
+import { useEffect, useState, useCallback, lazy, Suspense } from 'react';
 import {
   Moon,
   Sun,
@@ -20,7 +20,7 @@ import { useScan } from './hooks/useScan';
 import { useWatcher } from './hooks/useWatcher';
 import { LiveIndicator } from './components/LiveIndicator';
 import { CommandPalette, OPEN_PALETTE_EVENT } from './components/CommandPalette';
-import type { WsEvent } from './api/client';
+import { StaleScanNotice } from './components/StaleScanNotice';
 
 const Overview = lazy(() => import('./routes/Overview').then((m) => ({ default: m.Overview })));
 const McpConfig = lazy(() => import('./routes/McpConfig').then((m) => ({ default: m.McpConfig })));
@@ -75,39 +75,30 @@ function Logo() {
   );
 }
 
+/** Announces a path registry change; ScanProvider does the rescan. */
 function RegistryUpdateNotifier() {
   const { subscribe, unsubscribe } = useWatcher();
-  const { refresh } = useScan();
-  const [notification, setNotification] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleEvent = useCallback(
-    (event: WsEvent) => {
-      if (event.event === 'registry:updated') {
-        setNotification('Path registry was updated. Scanning with new paths...');
-        if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => {
-          refresh();
-          setNotification(null);
-        }, 800);
-      }
-    },
-    [refresh],
-  );
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    subscribe('registry:updated', handleEvent);
-    return () => {
-      unsubscribe('registry:updated', handleEvent);
-      if (timerRef.current) clearTimeout(timerRef.current);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const handler = () => {
+      setVisible(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setVisible(false), 2500);
     };
-  }, [subscribe, unsubscribe, handleEvent]);
+    subscribe('registry:updated', handler);
+    return () => {
+      unsubscribe('registry:updated', handler);
+      clearTimeout(timer);
+    };
+  }, [subscribe, unsubscribe]);
 
-  if (!notification) return null;
+  if (!visible) return null;
 
   return (
     <div className="fixed top-16 right-4 z-50 px-3 py-2 bg-surface border border-border-strong rounded-md text-xs text-fg shadow-md">
-      {notification}
+      Path registry was updated. Scanning with new paths...
     </div>
   );
 }
@@ -238,6 +229,7 @@ function AppShell() {
 
       <CommandPalette />
       <RegistryUpdateNotifier />
+      <StaleScanNotice />
     </div>
   );
 }
