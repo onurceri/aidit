@@ -104,7 +104,7 @@ export function SkillPreview({
     } catch (err) {
       addToast('error', err instanceof Error ? err.message : 'Failed to copy path to clipboard');
     }
-  }, [skill.absolutePath]);
+  }, [skill.absolutePath, addToast]);
 
   return (
     <div className="flex flex-col min-h-full">
