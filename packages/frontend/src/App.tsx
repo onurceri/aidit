@@ -20,6 +20,7 @@ import { useScan } from './hooks/useScan';
 import { useWatcher } from './hooks/useWatcher';
 import { LiveIndicator } from './components/LiveIndicator';
 import { CommandPalette, OPEN_PALETTE_EVENT } from './components/CommandPalette';
+import { uniqueSkillCount } from './lib/skills';
 import { StaleScanNotice } from './components/StaleScanNotice';
 
 const Overview = lazy(() => import('./routes/Overview').then((m) => ({ default: m.Overview })));
@@ -60,7 +61,7 @@ function useNavCounts(): NavCounts | null {
   return {
     agents: found.length,
     servers: found.reduce((n, a) => n + a.configs.reduce((m, c) => m + c.mcpServers.length, 0), 0),
-    skills: found.reduce((n, a) => n + a.skillsDirs.reduce((m, d) => m + d.skills.length, 0), 0),
+    skills: uniqueSkillCount(found.flatMap((a) => a.skillsDirs)),
   };
 }
 
