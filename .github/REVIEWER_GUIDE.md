@@ -4,7 +4,7 @@ Notes for maintainers reviewing pull requests to aidit.
 
 ## What to check on every PR
 
-- **CI is green** — format, lint, typecheck, tests, build and CLI smoke tests on Node 22 and 24, Linux and macOS. The package contents check runs on Ubuntu with Node 22, and the pack-smoke job installs the packed tarball in isolation on Ubuntu with Node 24.
+- **CI is green** — format, lint, typecheck, tests, build and CLI smoke tests on Node 22 and 24, on Linux. The package contents check runs on Ubuntu with Node 22, and the pack-smoke job installs the packed tarball in isolation on Ubuntu with Node 24.
 - **Local-only stays local** — no outbound network requests, telemetry or analytics. The server must bind to `127.0.0.1` only.
 - **Writes go through the safe writers** — config writes must use `packages/backend/src/writer/safeWriter.ts` and skill writes must use `packages/backend/src/writer/skillsWriter.ts`. Both back up the previous file when one exists, write atomically and support conflict checks. Direct `writeFileSync` on user config or skill files is a blocker.
 - **Security-sensitive surfaces** — changes to request handling (`server.ts`), the WebSocket server, path resolution, the skills routes, or helper processes (`bin/aidit.js` browser launch, the backup-folder opener in `routes/settings.ts`, and WSL path probes in `scanner/pathResolver.ts`) need extra scrutiny for path traversal, command injection, and Host/Origin bypasses. See [SECURITY.md](./SECURITY.md).
