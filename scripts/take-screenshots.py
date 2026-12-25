@@ -1,4 +1,4 @@
-"""Take README screenshots of every aidit page.
+"""Take the README logo and screenshots, in a dark and a light version.
 
 Run against the demo instance so no real configs end up in the repo:
 
@@ -10,6 +10,7 @@ synthetic demo marker from scripts/demo/seed.mjs under its scanned HOME before a
 browser is opened. This prevents capturing real configs when the port is busy.
 """
 
+import base64
 import ipaddress
 import json
 import os
@@ -26,7 +27,7 @@ OUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 DEMO_MARKER = "aidit-demo-sentinel-9b6f3c2a7d4e8f10"
 
 DIFF_SOURCE_PREFIX = "cursor-global-mcp::"
-DIFF_TARGET_PREFIX = "claude-code-user-mcp::"
+DIFF_TARGET_PREFIX = "codex-global-config::"
 
 
 def die(message):
@@ -118,11 +119,28 @@ PAGES = [
     ("overview", "/", None),
     ("mcp", "/mcp/claude-code", None),
     ("skills", "/skills", None),
-    ("tools", "/tools", None),
     ("diff", "/diff", prepare_diff),
-    ("settings", "/settings", None),
-    ("paths", "/settings/paths", None),
 ]
+# The dark version keeps the plain name: the README on npm links to it.
+THEMES = [("dark", ""), ("light", "-light")]
+VIEWPORT = {"width": 1280, "height": 800}
+
+# Rounds the corners and adds a hairline border on a transparent background.
+FRAME = """
+<body style="margin:0;background:transparent">
+<div style="box-sizing:border-box;width:1280px;height:800px;border-radius:14px;overflow:hidden;
+            border:1px solid {border};background:url(data:image/png;base64,{data}) 0 0/1280px 800px">
+</div></body>
+"""
+
+LOGO = """
+<body style="margin:0;background:transparent">
+<div id="logo" style="display:inline-flex;align-items:center;gap:18px;padding:4px;color:{fg};
+     font:600 56px/1 -apple-system,Inter,sans-serif;letter-spacing:-.035em">
+<span style="width:72px;height:72px;border-radius:18px;background:{fg};color:{bg};display:flex;
+      align-items:center;justify-content:center;font-size:34px;font-weight:700">ai</span>aidit
+</div></body>
+"""
 
 BASE = validate_loopback(BASE)
 verify_demo(BASE)
@@ -136,20 +154,33 @@ with sync_playwright() as p:
     except Exception:
         # Bundled browser missing or out of date: fall back to installed Chrome.
         browser = p.chromium.launch(headless=True, channel="chrome")
-    ctx = browser.new_context(
-        viewport={"width": 1440, "height": 900},
-        device_scale_factor=2,
-        color_scheme="dark",
-    )
-    page = ctx.new_page()
 
-    for slug, path, prepare in PAGES:
-        page.goto(f"{BASE}{path}", wait_until="networkidle", timeout=15000)
-        if prepare:
-            prepare(page)
-        page.wait_for_timeout(800)
-        out_path = OUT / f"{slug}.png"
-        page.screenshot(path=str(out_path), full_page=False)
-        print(f"saved {out_path}")
+    for theme, suffix in THEMES:
+        dark = theme == "dark"
+        ctx = browser.new_context(viewport=VIEWPORT, device_scale_factor=2, color_scheme=theme)
+        ctx.add_init_script(
+            f"try {{ localStorage.setItem('aidit-theme-mode', '{theme}') }} catch {{}}"
+        )
+        page = ctx.new_page()
+        frame = ctx.new_page()
+
+        for slug, path, prepare in PAGES:
+            page.goto(f"{BASE}{path}", wait_until="networkidle", timeout=15000)
+            if prepare:
+                prepare(page)
+            page.wait_for_timeout(500)
+            data = base64.b64encode(page.screenshot()).decode()
+            border = "#30363d" if dark else "#d1d9e0"
+            frame.set_content(FRAME.format(border=border, data=data))
+            out_path = OUT / f"{slug}{suffix}.png"
+            frame.screenshot(path=str(out_path), omit_background=True)
+            print(f"saved {out_path}")
+
+        fg, bg = ("#fafafa", "#0a0a0a") if dark else ("#0a0a0a", "#ffffff")
+        frame.set_content(LOGO.format(fg=fg, bg=bg))
+        logo_path = OUT.parent / f"logo{suffix}.png"
+        frame.locator("#logo").screenshot(path=str(logo_path), omit_background=True)
+        print(f"saved {logo_path}")
+        ctx.close()
 
     browser.close()

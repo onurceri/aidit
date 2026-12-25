@@ -8,7 +8,7 @@ Notes for maintainers reviewing pull requests to aidit.
 - **Local-only stays local** — no outbound network requests, telemetry or analytics. The server must bind to `127.0.0.1` only.
 - **Writes go through the safe writers** — config writes must use `packages/backend/src/writer/safeWriter.ts` and skill writes must use `packages/backend/src/writer/skillsWriter.ts`. Both back up the previous file when one exists, write atomically and support conflict checks. Direct `writeFileSync` on user config or skill files is a blocker.
 - **Security-sensitive surfaces** — changes to request handling (`server.ts`), the WebSocket server, path resolution, the skills routes, or helper processes (`bin/aidit.js` browser launch, the backup-folder opener in `routes/settings.ts`, and WSL path probes in `scanner/pathResolver.ts`) need extra scrutiny for path traversal, command injection, and Host/Origin bypasses. See [SECURITY.md](./SECURITY.md).
-- **Format preservation** — structured JSON/JSONC edits must keep comments and key order. YAML and TOML files are re-serialized from parsed data, so tests should cover round-tripping and expected data changes rather than comment preservation.
+- **Format preservation** — structured edits in JSON, JSONC, YAML and TOML must keep the comments, key order and formatting of everything they did not change. Tests should compare the file text, not only the parsed data.
 - **Changelog** — user-facing changes have an entry under `[Unreleased]`.
 
 ## Agent support PRs
