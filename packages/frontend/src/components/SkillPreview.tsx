@@ -1,47 +1,28 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeHighlight from 'rehype-highlight';
-import remarkGfm from 'remark-gfm';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Loader,
   AlertTriangle,
-  X,
   Copy,
-  FileText,
   Eye,
   EyeOff,
   FolderOpen,
-  Lock,
+  Globe,
+  Link2,
   Maximize2,
   PenLine,
 } from 'lucide-react';
-import { fetchSkillFile } from '../api/client';
 import type { SkillFile } from '../api/client';
-import type { SkillsDirResult } from '../api/client';
+import { getSkillFile } from '../lib/skillsApi';
+import { describeSkillError, needsGlobalConfirm, type SkillGroup } from '../lib/skills';
 import { displayPath } from '../lib/paths';
 import { useToast } from '../context/ToastContext';
-import 'highlight.js/styles/github-dark-dimmed.css';
-
-const REHYPE_PLUGINS = [rehypeHighlight];
-// GitHub-flavoured markdown: tables, task lists, strikethrough, autolinks.
-const REMARK_PLUGINS = [remarkGfm];
-// Never load remote images automatically; render their alt text instead.
-const MARKDOWN_COMPONENTS = {
-  img({ alt }: { alt?: string }) {
-    return alt ? <span>[{alt}]</span> : null;
-  },
-};
-const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
-
-function stripFrontmatter(markdown: string): string {
-  return markdown.replace(FRONTMATTER_RE, '').trimStart();
-}
+import { SkillMarkdown } from './skills/SkillMarkdown';
+import { FullscreenReader } from './skills/FullscreenReader';
 
 interface SkillPreviewProps {
   skill: SkillFile;
-  group: SkillsDirResult;
-  onClose?: () => void;
-  onEdit?: () => void;
+  group: SkillGroup;
+  onEdit: () => void;
   editLoading?: boolean;
   /** Bump to re-fetch the file after an external save or restore. */
   reloadKey?: number;
@@ -50,7 +31,6 @@ interface SkillPreviewProps {
 export function SkillPreview({
   skill,
   group,
-  onClose,
   onEdit,
   editLoading = false,
   reloadKey = 0,
@@ -62,22 +42,21 @@ export function SkillPreview({
   const [expanded, setExpanded] = useState(false);
   const { addToast } = useToast();
 
-  const writable = group.scope === 'project';
-  const renderedContent = useMemo(() => (content ? stripFrontmatter(content) : null), [content]);
+  const global = needsGlobalConfirm(group, skill);
 
+  // The parent keys this component by path, so a re-fetch keeps the shown content.
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError(null);
-    setContent(null);
-    setViewRaw(false);
 
-    fetchSkillFile(skill.absolutePath)
+    getSkillFile(skill.absolutePath)
       .then((result) => {
         if (!cancelled) setContent(result.content);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load skill file');
+        if (cancelled) return;
+        setContent(null);
+        setError(describeSkillError(err, 'Failed to load skill file'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -86,16 +65,7 @@ export function SkillPreview({
     return () => {
       cancelled = true;
     };
-  }, [skill.absolutePath, reloadKey]);
-
-  useEffect(() => {
-    if (!expanded) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExpanded(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [expanded]);
+  }, [skill.absolutePath, skill.lastModified, skill.sizeBytes, reloadKey]);
 
   const handleCopyPath = useCallback(async () => {
     try {
@@ -104,7 +74,7 @@ export function SkillPreview({
     } catch (err) {
       addToast('error', err instanceof Error ? err.message : 'Failed to copy path to clipboard');
     }
-  }, [skill.absolutePath]);
+  }, [skill.absolutePath, addToast]);
 
   return (
     <div className="flex flex-col min-h-full">
@@ -113,10 +83,19 @@ export function SkillPreview({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-fg truncate">{skill.name}</h2>
-              {!writable ? (
-                <span className="badge" title="Global skills are read-only in aidit">
-                  <Lock className="w-3 h-3" />
-                  read-only
+              {global ? (
+                <span
+                  className="badge"
+                  title="Global skill: changes affect every project, so aidit asks before writing"
+                >
+                  <Globe className="w-3 h-3" />
+                  global
+                </span>
+              ) : null}
+              {skill.isSymlink ? (
+                <span className="badge" title="Reached through a symbolic link">
+                  <Link2 className="w-3 h-3" />
+                  Linked
                 </span>
               ) : null}
             </div>
@@ -124,6 +103,7 @@ export function SkillPreview({
               <p className="mt-1 text-sm text-fg-2 line-clamp-2">{skill.description}</p>
             ) : null}
             <button
+              type="button"
               onClick={handleCopyPath}
               className="group mt-1.5 flex items-center gap-1.5 max-w-full text-xs text-fg-3 hover:text-fg font-mono"
               title="Copy path"
@@ -132,25 +112,34 @@ export function SkillPreview({
               <span className="truncate">{displayPath(skill.absolutePath)}</span>
               <Copy className="w-3 h-3 flex-shrink-0 opacity-0 group-hover:opacity-100" />
             </button>
+            {skill.isSymlink && skill.realPath ? (
+              <p className="mt-1 text-xs text-fg-3 font-mono break-all">
+                Real file: {displayPath(skill.realPath)}
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
             <div className="segmented mr-1">
               <button
+                type="button"
                 onClick={() => setViewRaw(false)}
+                aria-pressed={!viewRaw}
                 className={`segment ${!viewRaw ? 'segment-active' : ''}`}
               >
                 <Eye className="w-3 h-3" />
                 Preview
               </button>
               <button
+                type="button"
                 onClick={() => setViewRaw(true)}
+                aria-pressed={viewRaw}
                 className={`segment ${viewRaw ? 'segment-active' : ''}`}
               >
                 <EyeOff className="w-3 h-3" />
                 Source
               </button>
             </div>
-            {writable && content !== null && onEdit ? (
+            {content !== null ? (
               <button
                 type="button"
                 onClick={onEdit}
@@ -166,19 +155,15 @@ export function SkillPreview({
               </button>
             ) : null}
             <button
+              type="button"
               onClick={() => setExpanded(true)}
               className="btn-icon"
               aria-label="Open in fullscreen reader"
               title="Fullscreen"
-              disabled={loading || content === null}
+              disabled={content === null}
             >
               <Maximize2 className="w-4 h-4" />
             </button>
-            {onClose ? (
-              <button onClick={onClose} className="btn-icon" aria-label="Close preview">
-                <X className="w-4 h-4" />
-              </button>
-            ) : null}
           </div>
         </div>
       </div>
@@ -198,68 +183,18 @@ export function SkillPreview({
             </div>
           ) : null}
 
-          {content && viewRaw ? (
-            <pre className="font-mono text-xs bg-surface-2 border border-border p-4 rounded-md overflow-x-auto whitespace-pre-wrap text-fg">
-              {content}
-            </pre>
-          ) : null}
-
-          {renderedContent && !viewRaw ? (
-            <article className="md-surface">
-              <ReactMarkdown
-                remarkPlugins={REMARK_PLUGINS}
-                rehypePlugins={REHYPE_PLUGINS}
-                components={MARKDOWN_COMPONENTS}
-              >
-                {renderedContent}
-              </ReactMarkdown>
-            </article>
-          ) : null}
+          {content ? <SkillMarkdown content={content} raw={viewRaw} /> : null}
         </div>
       </div>
 
       {expanded && content ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8">
-          <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-            onClick={() => setExpanded(false)}
-            aria-hidden
-          />
-          <div className="relative w-full max-w-4xl max-h-full bg-surface border border-border rounded-md shadow-md flex flex-col overflow-hidden">
-            <div className="flex items-center gap-2 px-5 py-3 border-b border-border flex-shrink-0">
-              <FileText className="w-4 h-4 text-fg-2 flex-shrink-0" />
-              <span className="text-sm font-semibold text-fg truncate">{skill.name}</span>
-              <span className="text-xs text-fg-3 font-mono truncate hidden sm:inline">
-                {displayPath(skill.absolutePath)}
-              </span>
-              <button
-                onClick={() => setExpanded(false)}
-                className="ml-auto btn-icon"
-                aria-label="Close fullscreen reader"
-                title="Close (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto px-6 sm:px-10 py-6">
-              {viewRaw ? (
-                <pre className="font-mono text-xs bg-surface-2 p-4 rounded-md overflow-x-auto whitespace-pre-wrap text-fg">
-                  {content}
-                </pre>
-              ) : (
-                <article className="md-surface md-surface--lg">
-                  <ReactMarkdown
-                    remarkPlugins={REMARK_PLUGINS}
-                    rehypePlugins={REHYPE_PLUGINS}
-                    components={MARKDOWN_COMPONENTS}
-                  >
-                    {renderedContent ?? ''}
-                  </ReactMarkdown>
-                </article>
-              )}
-            </div>
-          </div>
-        </div>
+        <FullscreenReader
+          title={skill.name}
+          path={skill.absolutePath}
+          content={content}
+          raw={viewRaw}
+          onClose={() => setExpanded(false)}
+        />
       ) : null}
     </div>
   );

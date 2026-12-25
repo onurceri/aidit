@@ -11,7 +11,7 @@ User-facing docs: `README.md`. Contributor guide: `CONTRIBUTING.md`. Release not
 ```bash
 pnpm dev          # Start both packages in parallel (frontend :3000, backend :3001)
 pnpm build        # Build both packages
-pnpm test         # Backend Vitest suite (run once)
+pnpm test         # Backend and frontend Vitest suites (run once)
 pnpm lint         # ESLint on .ts/.tsx files
 pnpm format       # Prettier write
 pnpm typecheck    # TypeScript --noEmit across all packages
@@ -24,6 +24,7 @@ pnpm --filter @aidit/backend dev        # tsx watch src/index.ts
 pnpm --filter @aidit/backend exec vitest run   # Vitest
 pnpm --filter @aidit/backend typecheck  # tsc --noEmit
 pnpm --filter @aidit/frontend dev       # Vite dev server with proxy to backend
+pnpm --filter @aidit/frontend test      # Vitest (lib unit tests)
 ```
 
 Production entry points:
@@ -48,7 +49,7 @@ node packages/backend/dist/index.js     # Direct backend (only auto-starts if AI
 - **TypeScript strict mode** — inherited from `tsconfig.base.json`. No `any`.
 - **ESLint** ignores `dist/`, `node_modules/`, `*.js`. Extends `@typescript-eslint/recommended` + `prettier`.
 - **Prettier**: semi, single quotes, trailing commas, printWidth 100, tabWidth 2.
-- **Test runner**: Vitest (not Jest). `packages/backend/vitest.config.ts` loads `src/test/setup.ts`, which sets `AIDIT_DATA_DIR` to a temp dir and `AIDIT_DB_PATH=:memory:` — never let tests touch the real `~/.config/aidit`. Env is read at import time, so set env before importing modules.
+- **Test runner**: Vitest (not Jest). `packages/frontend/vitest.config.ts` runs `src/**/*.test.ts` in the Node environment (no DOM; stub browser globals). `packages/backend/vitest.config.ts` loads `src/test/setup.ts`, which sets `AIDIT_DATA_DIR` to a temp dir and `AIDIT_DB_PATH=:memory:` — never let tests touch the real `~/.config/aidit`. Env is read at import time, so set env before importing modules.
 - **Backend must bind to `127.0.0.1` only** — never `0.0.0.0`. `security.ts` also enforces Host/Origin checks (DNS rebinding / drive-by protection) — keep them.
 - **DB migrations** live in `db/migrations.ts` as an ordered array applied via `PRAGMA user_version`. Never edit a shipped migration; append a new one.
 - **`AIDIT_CLI` env var**: Set to `'true'` by `bin/aidit.js`. The backend's `dist/index.js` only auto-starts when this is NOT set. The CLI explicitly calls `startServer({port, token, frontendDistPath})` after importing.
@@ -63,8 +64,8 @@ src/
   index.ts                # Entry: initializes registry → creates server → attaches WS → starts watcher → listens
   server.ts               # createServer() returns { app, httpServer } — WS needs the httpServer
   routes/                 # scan, config, skills, paths, backups, settings, diagnostics
-  scanner/                # pathResolver, formats (json/jsonc/yaml/toml parse+serialize), dialects (per-agent MCP layouts), mcpExtractor, readConfig, skillsScanner, virtualConfigs, types
-  writer/                 # safeWriter (validate → backup → atomic write), mcpMutations (structured server ops), backupManager, skillsWriter
+  scanner/                # pathResolver, formats (json/jsonc/yaml/toml parse+serialize), dialects (per-agent MCP layouts), tomlEdit/yamlEdit/textEdit (edits that keep comments), mcpExtractor, readConfig, skillsScanner, virtualConfigs, types
+  writer/                 # safeWriter (validate → backup → atomic write), mcpMutations (structured server ops), backupManager, skillsWriter, skillAccess, skillFolderCopy
   watcher/                # fileWatcher (chokidar), wsServer (WebSocket push, /ws/watch)
   validation/             # dialect-aware validator
   db/                     # SQLite tables: db, settings, pathRegistry, scanRuns, discoveredFiles, writeLog
@@ -77,9 +78,9 @@ src/
 src/
   main.tsx, App.tsx       # App is the layout shell; routes registered in App.tsx (paths /, /mcp, /skills, /diff, /tools, /settings, /settings/paths)
   routes/                 # Overview, McpConfig, Skills, DiffSync, Tools, Settings, PathRegistry
-  components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette
+  components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette; page parts in mcp/, diff/, skills/, tools/
   context/                # ScanContext, WsContext, ToastContext
-  hooks/                  # useScan, useWatcher (incl. useConfigWatch for per-path subscription)
+  hooks/                  # useScan, useWatcher (event subscription), useEditSession, useUnsavedGuard, useServerCopy, useDialogFocus
   lib/                    # time.ts (relative-time helpers), icons.ts (agent→icon map), mcpPresentation.ts (server badges), monaco.ts (bundles Monaco locally — no CDN)
   api/client.ts           # Typed fetch wrappers for all endpoints; uses relative /api/... URLs (Vite proxy in dev, same-origin in prod)
 ```
@@ -91,4 +92,9 @@ src/
 - **Scanner behavior**: All agents with enabled registry entries are returned in `ScanResult.agents` with a `found` boolean. The UI typically separates/filters by `found` — agents with no config files or skills dirs on disk show `found: false`.
 - **Adding an agent**: catalog entry in `registry/agents.ts`, paths in `registry/builtins.ts`, icon in frontend `lib/icons.ts`, README table, CHANGELOG. Never rename a builtin id.
 - **MCP edits go through the backend**: the frontend calls `changeServer()` (`POST /api/config/:id/servers`); it must not mutate config JSON itself. New config layouts = new dialect in `scanner/dialects.ts` + read _and_ write tests in `mcpExtractor.test.ts`.
+- **Live updates**: `ScanProvider` is the only place that rescans on watcher events and after a reconnect. Pages read from `useScan()` and never refetch on events themselves.
+- **Stale writes**: every write sends the `lastModified` captured when the edit or confirmation was opened, never the latest scanned one. The MCP page does this through `useEditSession`.
+- **Dialect capabilities**: each dialect declares `capabilities` (env, headers, SSE). `dialectCapabilities.test.ts` checks them against what `encode` and `decode` keep.
+- **Skills**: links are followed only into registered skills folders and writes go to the real file (`writer/skillAccess.ts`). Global writes need `confirmGlobal: true`.
+- **Modals** use `useDialogFocus` for focus, Tab and Escape.
 - **Startup sequence** (see `index.ts`): `initializeRegistry()` → `createServer()` → `attachWsServer(httpServer)` → `initializeWatcher()` → `listen()`. Order matters — registry must exist before watcher starts.

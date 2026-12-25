@@ -1,23 +1,24 @@
 import { Router, type Response } from 'express';
-import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
-import {
-  resolve as resolveNodePath,
-  dirname,
-  extname,
-  relative,
-  isAbsolute,
-  basename,
-  join,
-} from 'node:path';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { resolve as resolveNodePath, dirname, extname, join, basename } from 'node:path';
 import { getAgentInfo } from '../registry/agents.js';
 import { getEnabledPaths, type ResolvedPathEntry } from '../registry/pathRegistry.js';
 import {
+  isLinkedSkillPath,
   readFrontmatter,
   sanitizeSkillSlug,
   scanSkillsDir,
   skillSlugFromPath,
 } from '../scanner/skillsScanner.js';
 import type { SkillsDirResult } from '../scanner/types.js';
+import { createSkillAccess, entryBase, type SkillAccess } from '../writer/skillAccess.js';
+import {
+  SkillCopyError,
+  executeFolderCopy,
+  planFolderCopy,
+  summarizePlan,
+  type FolderCopyPlan,
+} from '../writer/skillFolderCopy.js';
 import {
   SkillWriteConflictError,
   hashContent,
@@ -34,51 +35,9 @@ const router: ReturnType<typeof Router> = Router();
 /** Extensions the skills editor may create or overwrite. */
 const WRITABLE_EXTENSIONS = new Set(['.md', '.mdc', '.markdown', '.txt']);
 
-function isInside(child: string, parent: string): boolean {
-  if (child === parent) return true;
-  const rel = relative(parent, child);
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-}
-
-/** realpath of the path, or of its nearest existing ancestor joined with the rest. */
-function realpathLoose(p: string): string {
-  const tail: string[] = [];
-  let current = p;
-  for (;;) {
-    try {
-      const real = realpathSync(current);
-      return tail.length > 0 ? resolveNodePath(real, ...tail.reverse()) : real;
-    } catch {
-      const parent = dirname(current);
-      if (parent === current) return p;
-      tail.push(basename(current));
-      current = parent;
-    }
-  }
-}
-
-function entryBase(entry: ResolvedPathEntry): string {
-  return entry.resolvedPath.replace(/\/\*{2,}$/, '');
-}
-
-/**
- * Finds the enabled skills-dir entry that contains `requested`. Both the lexical
- * path and its symlink-resolved form must stay inside the entry, so `..` segments
- * and symlinks cannot escape a registered directory. When entries overlap, the
- * most specific (longest) directory wins.
- */
-function findContainingSkillsEntry(
-  requested: string,
-  entries: ResolvedPathEntry[],
-): ResolvedPathEntry | undefined {
-  const realRequested = realpathLoose(requested);
-  const matches = entries.filter((entry) => {
-    if (entry.type !== 'skills-dir') return false;
-    const base = entryBase(entry);
-    return isInside(requested, base) && isInside(realRequested, realpathLoose(base));
-  });
-  if (matches.length <= 1) return matches[0];
-  return matches.sort((a, b) => entryBase(b).length - entryBase(a).length)[0];
+/** Global skills are only written when the request says so explicitly. */
+function needsConfirmation(target: SkillAccess, body: Record<string, unknown>): boolean {
+  return target.requiresGlobalConfirm && body.confirmGlobal !== true;
 }
 
 function loadEnabledPaths(cwd?: string): ResolvedPathEntry[] | null {
@@ -151,7 +110,13 @@ function sendSkillError(res: Response, err: unknown, fallbackCode: string): void
       ? Number((err as { statusCode?: unknown }).statusCode)
       : 500;
   const code =
-    statusCode === 404 ? 'not_found' : statusCode === 400 ? 'invalid_request' : fallbackCode;
+    typeof err === 'object' && err !== null && 'code' in err && err.code === 'path_changed'
+      ? 'path_changed'
+      : statusCode === 404
+        ? 'not_found'
+        : statusCode === 400
+          ? 'invalid_request'
+          : fallbackCode;
   res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
     error: code,
     message: err instanceof Error ? err.message : String(err),
@@ -173,6 +138,7 @@ router.get('/', (req, res) => {
 
   const skillsDirs = enabledPaths.filter((e) => e.type === 'skills-dir');
 
+  const access = createSkillAccess(enabledPaths);
   const global: SkillsDirResult[] = [];
   const project: SkillsDirResult[] = [];
 
@@ -180,11 +146,18 @@ router.get('/', (req, res) => {
     if (!existsSync(entry.resolvedPath)) continue;
 
     try {
-      const result: SkillsDirResult & { writable: boolean } = {
-        ...scanSkillsDir(entry.resolvedPath, entry.scope),
+      const scanned = scanSkillsDir(entry.resolvedPath, entry.scope);
+      const dirNeedsConfirm = access.requiresGlobalConfirm(entry, entryBase(entry));
+      const result: SkillsDirResult & { writable: boolean; requiresGlobalConfirm: boolean } = {
+        ...scanned,
+        skills: scanned.skills.map((skill) => ({
+          ...skill,
+          requiresGlobalConfirm: access.requiresGlobalConfirm(entry, skill.absolutePath),
+        })),
         agentId: entry.agent,
         agentLabel: getAgentInfo(entry.agent)?.label ?? entry.label,
-        writable: entry.scope === 'project',
+        writable: !dirNeedsConfirm,
+        requiresGlobalConfirm: dirNeedsConfirm,
       };
       if (result.skills.length === 0) continue;
 
@@ -209,6 +182,7 @@ router.get('/destinations', (req, res) => {
     return;
   }
 
+  const access = createSkillAccess(enabledPaths);
   const destinations = enabledPaths
     .filter((entry) => entry.type === 'skills-dir')
     .map((entry) => ({
@@ -218,7 +192,8 @@ router.get('/destinations', (req, res) => {
       agentLabel: getAgentInfo(entry.agent)?.label ?? entry.label,
       path: entryBase(entry),
       scope: entry.scope,
-      writable: entry.scope === 'project',
+      writable: !access.requiresGlobalConfirm(entry, entryBase(entry)),
+      requiresGlobalConfirm: access.requiresGlobalConfirm(entry, entryBase(entry)),
       exists: existsSync(entryBase(entry)),
     }));
 
@@ -242,8 +217,8 @@ router.get('/file', (req, res) => {
     return;
   }
 
-  const parentEntry = findContainingSkillsEntry(resolvedRequested, enabledPaths);
-  if (!parentEntry) {
+  const target = createSkillAccess(enabledPaths).resolve(resolvedRequested);
+  if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
       message: "The requested path is not within the registry's declared paths",
@@ -251,7 +226,7 @@ router.get('/file', (req, res) => {
     return;
   }
 
-  if (!existsSync(resolvedRequested)) {
+  if (!existsSync(target.realPath)) {
     res.status(404).json({
       error: 'file_not_found',
       message: `File not found: ${resolvedRequested}`,
@@ -264,12 +239,12 @@ router.get('/file', (req, res) => {
   let contentHash: string;
 
   try {
-    if (!statSync(resolvedRequested).isFile()) {
+    if (!statSync(target.realPath).isFile()) {
       res.status(400).json({ error: 'not_a_file', message: 'Path is not a file' });
       return;
     }
-    content = readFileSync(resolvedRequested, 'utf-8');
-    const stat = statSync(resolvedRequested);
+    content = readFileSync(target.realPath, 'utf-8');
+    const stat = statSync(target.realPath);
     lastModified = stat.mtime.toISOString();
     contentHash = hashContent(content);
   } catch (err) {
@@ -285,8 +260,11 @@ router.get('/file', (req, res) => {
     content,
     lastModified,
     contentHash,
-    scope: parentEntry.scope,
-    writable: parentEntry.scope === 'project',
+    scope: target.entry.scope,
+    writable: !target.requiresGlobalConfirm,
+    requiresGlobalConfirm: target.requiresGlobalConfirm,
+    realPath: target.realPath,
+    isSymlink: isLinkedSkillPath(entryBase(target.entry), resolvedRequested),
   });
 });
 
@@ -323,8 +301,8 @@ router.post('/file', (req, res) => {
     return;
   }
 
-  const parentEntry = findContainingSkillsEntry(resolvedPath, enabledPaths);
-  if (!parentEntry) {
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
+  if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
       message: 'Path is not within a registry-declared skills directory',
@@ -332,11 +310,19 @@ router.post('/file', (req, res) => {
     return;
   }
 
-  // Global skills are read-only, including creating new files in a global directory.
-  if (parentEntry.scope !== 'project') {
+  if (!isWritableExtension(target.realPath)) {
+    res.status(400).json({
+      error: 'invalid_extension',
+      message: 'The link target is not a file type that can be written',
+    });
+    return;
+  }
+
+  // Editing or creating a global skill affects every project, so it is opt-in.
+  if (needsConfirmation(target, body)) {
     res.status(403).json({
       error: 'readonly',
-      message: 'Shared (global) skills are read-only and cannot be edited or created',
+      message: 'Shared (global) skills are read-only unless "confirmGlobal" is true',
     });
     return;
   }
@@ -348,9 +334,13 @@ router.post('/file', (req, res) => {
   }
 
   try {
-    const result = safeWriteSkillFile(resolvedPath, content, options);
+    const result = safeWriteSkillFile(resolvedPath, content, {
+      ...options,
+      realPath: target.realPath,
+    });
     res.status(200).json({
       path: result.path,
+      realPath: result.realPath,
       content: result.content,
       lastModified: result.lastModified,
       contentHash: result.contentHash,
@@ -376,8 +366,8 @@ router.get('/backups', (req, res) => {
     return;
   }
 
-  const parentEntry = findContainingSkillsEntry(resolvedPath, enabledPaths);
-  if (!parentEntry) {
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
+  if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
       message: "The requested path is not within the registry's declared paths",
@@ -386,11 +376,12 @@ router.get('/backups', (req, res) => {
   }
 
   try {
-    const backups: SkillBackupEntry[] = listSkillBackups(resolvedPath);
+    const backups: SkillBackupEntry[] = listSkillBackups(resolvedPath, target.realPath);
     res.status(200).json({
       path: resolvedPath,
       backups,
-      writable: parentEntry.scope === 'project',
+      writable: !target.requiresGlobalConfirm,
+      requiresGlobalConfirm: target.requiresGlobalConfirm,
     });
   } catch (err) {
     sendSkillError(res, err, 'backups_list_failed');
@@ -416,7 +407,8 @@ router.get('/backups/content', (req, res) => {
     return;
   }
 
-  if (!findContainingSkillsEntry(resolvedPath, enabledPaths)) {
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
+  if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
       message: "The requested path is not within the registry's declared paths",
@@ -425,7 +417,7 @@ router.get('/backups/content', (req, res) => {
   }
 
   try {
-    const content = readSkillBackupContent(resolvedPath, filename);
+    const content = readSkillBackupContent(resolvedPath, filename, target.realPath);
     res.status(200).json({ path: resolvedPath, filename, content });
   } catch (err) {
     sendSkillError(res, err, 'backup_read_failed');
@@ -461,8 +453,8 @@ router.post('/restore', (req, res) => {
     return;
   }
 
-  const parentEntry = findContainingSkillsEntry(resolvedPath, enabledPaths);
-  if (!parentEntry) {
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
+  if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
       message: 'Path is not within a registry-declared skills directory',
@@ -470,10 +462,18 @@ router.post('/restore', (req, res) => {
     return;
   }
 
-  if (parentEntry.scope !== 'project') {
+  if (!isWritableExtension(target.realPath)) {
+    res.status(400).json({
+      error: 'invalid_extension',
+      message: 'The link target is not a file type that can be restored',
+    });
+    return;
+  }
+
+  if (needsConfirmation(target, body)) {
     res.status(403).json({
       error: 'readonly',
-      message: 'Shared (global) skills are read-only and cannot be restored',
+      message: 'Shared (global) skills are read-only unless "confirmGlobal" is true',
     });
     return;
   }
@@ -485,10 +485,14 @@ router.post('/restore', (req, res) => {
   }
 
   try {
-    const content = readSkillBackupContent(resolvedPath, filename);
-    const result = safeWriteSkillFile(resolvedPath, content, options);
+    const content = readSkillBackupContent(resolvedPath, filename, target.realPath);
+    const result = safeWriteSkillFile(resolvedPath, content, {
+      ...options,
+      realPath: target.realPath,
+    });
     res.status(200).json({
       path: result.path,
+      realPath: result.realPath,
       content: result.content,
       lastModified: result.lastModified,
       contentHash: result.contentHash,
@@ -503,13 +507,13 @@ router.post('/restore', (req, res) => {
 interface ResolvedCopyDestination {
   destinationPath: string;
   destinationDir: string;
-  entry: ResolvedPathEntry;
+  target: SkillAccess;
   slug: string;
 }
 
 function resolveCopyDestination(
   body: Record<string, unknown>,
-  sourcePath: string,
+  source: SkillAccess,
   entries: ResolvedPathEntry[],
 ):
   | { ok: true; value: ResolvedCopyDestination }
@@ -545,7 +549,9 @@ function resolveCopyDestination(
   } else {
     destinationDir = resolveNodePath(destinationDirRaw as string);
     const rawName =
-      typeof body.name === 'string' && body.name.trim() ? body.name : skillSlugFromPath(sourcePath);
+      typeof body.name === 'string' && body.name.trim()
+        ? body.name
+        : skillSlugFromPath(source.path);
     const cleanSlug = sanitizeSkillSlug(rawName);
     if (!cleanSlug) {
       return {
@@ -559,8 +565,8 @@ function resolveCopyDestination(
     destinationPath = join(destinationDir, slug, 'SKILL.md');
   }
 
-  const entry = findContainingSkillsEntry(destinationPath, entries);
-  if (!entry) {
+  const target = createSkillAccess(entries).resolve(destinationPath);
+  if (!target) {
     return {
       ok: false,
       status: 403,
@@ -569,16 +575,25 @@ function resolveCopyDestination(
     };
   }
 
-  if (entry.scope !== 'project') {
+  if (!isWritableExtension(target.realPath)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'invalid_extension',
+      message: 'The destination link target is not a file type that can be written',
+    };
+  }
+
+  if (needsConfirmation(target, body)) {
     return {
       ok: false,
       status: 403,
       error: 'readonly',
-      message: 'Destinations must be project skills directories; global skills are read-only',
+      message: 'Global skills are read-only as destinations unless "confirmGlobal" is true',
     };
   }
 
-  if (destinationPath === sourcePath) {
+  if (target.realPath === source.realPath) {
     return {
       ok: false,
       status: 400,
@@ -589,7 +604,7 @@ function resolveCopyDestination(
 
   return {
     ok: true,
-    value: { destinationPath, destinationDir, entry, slug },
+    value: { destinationPath, destinationDir, target, slug },
   };
 }
 
@@ -600,7 +615,7 @@ function validateCopySource(
   | {
       ok: true;
       sourcePath: string;
-      entry: ResolvedPathEntry;
+      target: SkillAccess;
       content: string;
       snapshot: ReturnType<typeof readSkillSnapshot>;
     }
@@ -615,8 +630,8 @@ function validateCopySource(
   }
 
   const sourcePath = resolveNodePath(sourcePathRaw);
-  const entry = findContainingSkillsEntry(sourcePath, entries);
-  if (!entry) {
+  const target = createSkillAccess(entries).resolve(sourcePath);
+  if (!target) {
     return {
       ok: false,
       status: 403,
@@ -627,7 +642,7 @@ function validateCopySource(
 
   let snapshot: ReturnType<typeof readSkillSnapshot>;
   try {
-    if (!existsSync(sourcePath)) {
+    if (!existsSync(target.realPath)) {
       return {
         ok: false,
         status: 404,
@@ -635,7 +650,7 @@ function validateCopySource(
         message: `Source file not found: ${sourcePath}`,
       };
     }
-    snapshot = readSkillSnapshot(sourcePath);
+    snapshot = readSkillSnapshot(target.realPath);
   } catch (err) {
     return {
       ok: false,
@@ -657,10 +672,42 @@ function validateCopySource(
   return {
     ok: true,
     sourcePath,
-    entry,
+    target,
     content: snapshot.content,
     snapshot,
   };
+}
+
+/** Builds the folder plan for `includeAssets`; throws SkillCopyError on any failed check. */
+function planAssets(
+  body: Record<string, unknown>,
+  source: { sourcePath: string },
+  destinationPath: string,
+  content: string,
+  entries: ResolvedPathEntry[],
+): FolderCopyPlan {
+  if (basename(source.sourcePath) !== 'SKILL.md' || basename(destinationPath) !== 'SKILL.md') {
+    throw new SkillCopyError(
+      400,
+      'invalid_request',
+      '"includeAssets" requires both the source and destination to be a SKILL.md',
+    );
+  }
+  return planFolderCopy({
+    sourcePath: source.sourcePath,
+    destinationPath,
+    content,
+    access: createSkillAccess(entries),
+    confirmGlobal: body.confirmGlobal === true,
+  });
+}
+
+function sendCopyError(res: Response, err: unknown): void {
+  if (err instanceof SkillCopyError) {
+    res.status(err.statusCode).json({ error: err.code, message: err.message, ...err.details });
+    return;
+  }
+  sendSkillError(res, err, 'copy_failed');
 }
 
 function skillInfoFromContent(sourcePath: string, content: string) {
@@ -692,7 +739,7 @@ router.post('/copy/preview', (req, res) => {
     return;
   }
 
-  const dest = resolveCopyDestination(body, source.sourcePath, enabledPaths);
+  const dest = resolveCopyDestination(body, source.target, enabledPaths);
   if (!dest.ok) {
     res.status(dest.status).json({ error: dest.error, message: dest.message });
     return;
@@ -700,7 +747,7 @@ router.post('/copy/preview', (req, res) => {
 
   let destinationSnapshot: ReturnType<typeof readSkillSnapshot>;
   try {
-    destinationSnapshot = readSkillSnapshot(dest.value.destinationPath);
+    destinationSnapshot = readSkillSnapshot(dest.value.target.realPath);
   } catch (err) {
     res.status(400).json({
       error: 'not_a_file',
@@ -709,11 +756,28 @@ router.post('/copy/preview', (req, res) => {
     return;
   }
 
+  let assets: ReturnType<typeof summarizePlan> | undefined;
+  if (body.includeAssets === true) {
+    try {
+      const plan = planAssets(
+        body,
+        source,
+        dest.value.destinationPath,
+        source.content,
+        enabledPaths,
+      );
+      assets = summarizePlan(plan);
+    } catch (err) {
+      sendCopyError(res, err);
+      return;
+    }
+  }
+
   const info = skillInfoFromContent(source.sourcePath, source.content);
   res.status(200).json({
     source: {
       path: source.sourcePath,
-      scope: source.entry.scope,
+      scope: source.target.entry.scope,
       name: info.name,
       description: info.description,
       suggestedSlug: info.suggestedSlug,
@@ -724,16 +788,18 @@ router.post('/copy/preview', (req, res) => {
     destination: {
       path: dest.value.destinationPath,
       directory: dest.value.destinationDir,
-      scope: dest.value.entry.scope,
+      scope: dest.value.target.entry.scope,
       slug: dest.value.slug,
-      writable: dest.value.entry.scope === 'project',
+      writable: !dest.value.target.requiresGlobalConfirm,
+      requiresGlobalConfirm: dest.value.target.requiresGlobalConfirm,
       exists: destinationSnapshot.exists,
       content: destinationSnapshot.exists ? destinationSnapshot.content : null,
       lastModified: destinationSnapshot.lastModified,
       contentHash: destinationSnapshot.contentHash,
     },
-    conflict: destinationSnapshot.exists,
+    conflict: destinationSnapshot.exists || (assets?.files.some((file) => file.exists) ?? false),
     content: source.content,
+    ...assets,
   });
 });
 
@@ -752,7 +818,7 @@ router.post('/copy', (req, res) => {
     return;
   }
 
-  const dest = resolveCopyDestination(body, source.sourcePath, enabledPaths);
+  const dest = resolveCopyDestination(body, source.target, enabledPaths);
   if (!dest.ok) {
     res.status(dest.status).json({ error: dest.error, message: dest.message });
     return;
@@ -771,8 +837,14 @@ router.post('/copy', (req, res) => {
   }
 
   try {
-    const before = readSkillSnapshot(dest.value.destinationPath);
-    if (before.exists && body.overwrite !== true) {
+    const { destinationPath, target } = dest.value;
+    const plan =
+      body.includeAssets === true
+        ? planAssets(body, source, destinationPath, content, enabledPaths)
+        : undefined;
+    const before = { ...readSkillSnapshot(target.realPath), path: destinationPath };
+    const anyExists = before.exists || (plan?.files.some((file) => file.exists) ?? false);
+    if (anyExists && body.overwrite !== true) {
       const conflict = new SkillWriteConflictError(
         'Destination already exists; confirm overwrite to copy',
         before,
@@ -783,14 +855,26 @@ router.post('/copy', (req, res) => {
     // `overwrite: true` explicitly authorizes replacing an existing destination.
     // Any optimistic tokens supplied from the preview still guard against
     // changes made after the preview was loaded.
-    const result = safeWriteSkillFile(dest.value.destinationPath, content, options);
-    const info = skillInfoFromContent(dest.value.destinationPath, content);
+    let backupPath: string | null;
+    let assets: Record<string, unknown> = {};
+    if (plan) {
+      const copied = executeFolderCopy(plan, options);
+      backupPath = copied.find((file) => file.path === 'SKILL.md')?.backupPath ?? null;
+      assets = { files: copied, skipped: plan.skipped };
+    } else {
+      backupPath = safeWriteSkillFile(destinationPath, content, {
+        ...options,
+        realPath: target.realPath,
+      }).backupPath;
+    }
+    const info = skillInfoFromContent(destinationPath, content);
     res.status(200).json({
-      path: result.path,
-      content: result.content,
-      lastModified: result.lastModified,
-      contentHash: result.contentHash,
-      backupPath: result.backupPath,
+      path: destinationPath,
+      realPath: target.realPath,
+      content,
+      lastModified: statSync(target.realPath).mtime.toISOString(),
+      contentHash: hashContent(content),
+      backupPath,
       copiedFrom: source.sourcePath,
       skill: {
         name: info.name,
@@ -798,15 +882,17 @@ router.post('/copy', (req, res) => {
         slug: dest.value.slug,
       },
       destination: {
-        path: result.path,
+        path: destinationPath,
         directory: dest.value.destinationDir,
-        scope: dest.value.entry.scope,
-        writable: true,
+        scope: target.entry.scope,
+        writable: !target.requiresGlobalConfirm,
+        requiresGlobalConfirm: target.requiresGlobalConfirm,
         exists: true,
       },
+      ...assets,
     });
   } catch (err) {
-    sendSkillError(res, err, 'copy_failed');
+    sendCopyError(res, err);
   }
 });
 

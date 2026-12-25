@@ -59,10 +59,34 @@ aidit/
 │           ├── context/
 │           ├── hooks/
 │           └── lib/            # icons.ts (agent → icon), time helpers, …
-└── docs/screenshots/           # README images
+└── docs/                       # README logo and screenshots
 ```
 
 [`AGENTS.md`](./AGENTS.md) documents codebase conventions in more detail (ESM imports with `.js` extensions, strict TypeScript, no UI component library, no date library, localhost-only binding).
+
+## How it works
+
+```
+┌─────────────────────┐         ┌──────────────────────────────┐
+│  packages/frontend  │  HTTP   │  packages/backend            │
+│  React + Vite       │ ◀────▶  │  Express on 127.0.0.1        │
+│  Tailwind + Monaco  │  /api   │  scanner → dialects → writer │
+│                     │  /ws    │  node:sqlite + chokidar      │
+└─────────────────────┘         └──────────────────────────────┘
+                                       │
+                                       ▼
+                                ~/.config/aidit/
+                                ├── aidit.db    # settings, path registry, scan metadata, write history
+                                ├── backups/    # per-file config, skill and path-registry backups
+                                └── token       # only with --token
+```
+
+- **Shared contract.** `packages/shared/scan.d.ts` defines the scan result types used by both backend and frontend.
+- **Scanner.** Resolves the path registry for the active workspace, then parses each file (JSON, JSONC, YAML or TOML). Claude Code local project servers and Continue project files are exposed as virtual config entries.
+- **Dialects** (`packages/backend/src/scanner/dialects.ts`). The backend defines 12 dialect ids. Each dialect decodes one agent's MCP layout into a common server model and encodes it back. One mutation API (`POST /api/config/:id/servers`) works for every registered MCP layout.
+- **Safe writer.** Validates config content, backs up the previous file, writes to a temp file next to the canonical target and renames it into place. The original file mode is preserved when replacing an existing file and every config write is logged. Config and skill writes check expected target paths and modification times or content hashes before replacing files.
+- **Backups.** Config backups live under `backups/<pathEntryId>/<sha256 of canonical target>/`. Skill backups live under `backups/skills/<sha256 prefix of file path>/`. Backups created by older versions directly in `backups/<pathEntryId>/` use the legacy flat layout. They remain available for entries with stable paths. Project-relative entries do not list legacy flat backups because the old files cannot be attributed safely to one project. Backups and write history store full file contents, so they can contain secrets from your configs.
+- **Watcher.** Pushes file changes to the UI over WebSocket and reinitializes when the workspace changes.
 
 ## Checks
 
@@ -72,13 +96,13 @@ CI runs all of these on every pull request. Run them locally before pushing:
 pnpm format:check   # Prettier (pnpm format to fix)
 pnpm lint           # ESLint (flat config in eslint.config.js)
 pnpm typecheck      # tsc --noEmit in both packages
-pnpm test           # Vitest (backend)
+pnpm test           # Vitest (backend and frontend)
 pnpm build          # production build of both packages
 ```
 
 CI also runs a `pack-smoke` job that installs the packed tarball in isolation and smoke tests `aidit --help`, `aidit --version`, `aidit scan` and the server health endpoint.
 
-Tests live next to the code as `*.test.ts`. `packages/backend/src/test/setup.ts` sets a temporary `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and `AIDIT_DB_PATH=:memory:` before modules load. Keep new tests on temporary directories and never read or write real agent configs.
+Tests live next to the code as `*.test.ts`. `packages/backend/src/test/setup.ts` sets a temporary `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and `AIDIT_DB_PATH=:memory:` before modules load. Keep new tests on temporary directories and never read or write real agent configs. Frontend tests run in the Node environment without a DOM, so stub browser globals with `vi.stubGlobal`.
 
 Scan result types shared by both packages live in `packages/shared/scan.d.ts`. Update that contract when scan output changes. The backend specializes it with the dialect id union and the frontend uses the general string form.
 
@@ -128,8 +152,10 @@ aidit with `HOME`, `XDG_CONFIG_HOME`, `AIDIT_DATA_DIR` and the working directory
 pnpm build
 scripts/demo/run.sh 4511 &            # demo instance on :4511
 pip install playwright                # uses installed Chrome if Playwright's browser is missing
-python3 scripts/take-screenshots.py   # writes docs/screenshots/*.png
+python3 scripts/take-screenshots.py   # writes docs/logo*.png and docs/screenshots/*.png
 ```
+
+Every image has a dark version (`mcp.png`) and a light one (`mcp-light.png`). The README picks one to match the reader's theme.
 
 The demo instance is also handy for trying built UI changes without touching your real setup. Rebuild before rerunning it to include frontend changes.
 

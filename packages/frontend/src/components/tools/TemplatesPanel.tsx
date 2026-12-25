@@ -13,6 +13,7 @@ import {
   planBulkApply,
   type BulkApplyResult,
   type ConflictMode,
+  type ConfirmedPlan,
 } from '../../lib/bulkApply';
 import { displayPath } from '../../lib/paths';
 import { ConfigFilePicker } from './ConfigFilePicker';
@@ -217,7 +218,9 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
   const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set());
   const [selectedTargets, setSelectedTargets] = useState<Set<string>>(new Set());
   const [conflictMode, setConflictMode] = useState<ConflictMode>('skip');
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  // Snapshot taken when the dialog opens: a background rescan must not change what
+  // gets written, nor the versions the stale-write check compares against.
+  const [confirmed, setConfirmed] = useState<ConfirmedPlan | null>(null);
   const [applying, setApplying] = useState(false);
   const [lastResult, setLastResult] = useState<BulkApplyResult | null>(null);
 
@@ -265,10 +268,10 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
   }
 
   async function handleConfirmApply() {
-    if (pending === 0) return;
+    if (!confirmed) return;
     setApplying(true);
     try {
-      const result = await applyBulkPlan(plan);
+      const result = await applyBulkPlan(confirmed.plan);
       setLastResult(result);
       await refresh();
       if (result.failed === 0) {
@@ -286,11 +289,11 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
       addToast('error', err instanceof Error ? err.message : 'Bulk update failed');
     } finally {
       setApplying(false);
-      setConfirmOpen(false);
+      setConfirmed(null);
     }
   }
 
-  const pendingOps = plan.operations.filter(
+  const pendingOps = confirmed?.plan.operations.filter(
     (op) => op.action === 'add' || op.action === 'overwrite',
   );
 
@@ -515,7 +518,16 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
         </p>
         <button
           type="button"
-          onClick={() => setConfirmOpen(true)}
+          onClick={() =>
+            setConfirmed({
+              plan,
+              description:
+                mode === 'template'
+                  ? `Add "${draftResult.input?.name ?? draft.name}" to ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`
+                  : `Copy ${serversToApply.length} server${serversToApply.length === 1 ? '' : 's'} into ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`,
+              confirmLabel: `Apply ${pending} change${pending === 1 ? '' : 's'}`,
+            })
+          }
           disabled={
             pending === 0 || applying || (mode === 'template' && draftResult.errors.length > 0)
           }
@@ -529,30 +541,27 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
       <ApplyResultList result={lastResult} />
 
       <ConfirmApplyModal
-        open={confirmOpen}
+        open={confirmed !== null}
         title="Confirm bulk server update"
-        description={
-          mode === 'template'
-            ? `Add "${draftResult.input?.name ?? draft.name}" to ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`
-            : `Copy ${serversToApply.length} server${serversToApply.length === 1 ? '' : 's'} into ${targetConfigs.length} selected file${targetConfigs.length === 1 ? '' : 's'}?`
-        }
-        confirmLabel={`Apply ${pending} change${pending === 1 ? '' : 's'}`}
+        description={confirmed?.description}
+        confirmLabel={confirmed?.confirmLabel}
         busy={applying}
         onConfirm={handleConfirmApply}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => setConfirmed(null)}
       >
         <p className="text-xs text-fg-2">
-          {plan.add.length} new server{plan.add.length === 1 ? '' : 's'} will be added
-          {plan.overwrite.length > 0
-            ? ` and ${plan.overwrite.length} existing server${plan.overwrite.length === 1 ? '' : 's'} will be overwritten.`
+          {confirmed?.plan.add.length ?? 0} new server{confirmed?.plan.add.length === 1 ? '' : 's'}{' '}
+          will be added
+          {(confirmed?.plan.overwrite.length ?? 0) > 0
+            ? ` and ${confirmed?.plan.overwrite.length ?? 0} existing server${confirmed?.plan.overwrite.length === 1 ? '' : 's'} will be overwritten.`
             : '.'}
-          {plan.skipConflict.length > 0
-            ? ` ${plan.skipConflict.length} name conflict${plan.skipConflict.length === 1 ? '' : 's'} will be skipped.`
+          {(confirmed?.plan.skipConflict.length ?? 0) > 0
+            ? ` ${confirmed?.plan.skipConflict.length ?? 0} name conflict${confirmed?.plan.skipConflict.length === 1 ? '' : 's'} will be skipped.`
             : ''}{' '}
           A backup is created before each file write.
         </p>
         <div className="rounded-md border border-border divide-y divide-border max-h-56 overflow-y-auto">
-          {pendingOps.map((op, index) => (
+          {pendingOps?.map((op, index) => (
             <div
               key={`${op.target.key}:${op.server.name}:${index}`}
               className="px-3 py-1.5 text-xs"

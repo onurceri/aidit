@@ -38,11 +38,30 @@ export interface ConfigResult<D extends string = string> {
   canAddServers: boolean;
   /** Whether servers in this file can be enabled/disabled without deleting them. */
   canToggleServers: boolean;
+  /** What a server written into this file can keep; null when `dialect` is null. */
+  capabilities: DialectCapabilities | null;
   mcpServers: McpServer<D>[];
   parseError: string | null;
   lastModified: string;
   sizeBytes: number;
   firstSeenAt?: string;
+}
+
+/** What a dialect keeps when aidit writes a server entry. */
+export interface DialectCapabilities {
+  stdio: TransportCapabilities;
+  /** HTTP and SSE servers. */
+  remote: TransportCapabilities;
+  /**
+   * `supported`: SSE is written explicitly. `url-inferred`: only URLs ending in
+   * `/sse` stay SSE. `unsupported`: the server becomes HTTP or the write is refused.
+   */
+  sse: 'supported' | 'url-inferred' | 'unsupported';
+}
+
+export interface TransportCapabilities {
+  env: boolean;
+  headers: boolean;
 }
 
 export type ConfigFormat = 'json' | 'jsonc' | 'yaml' | 'toml';
@@ -88,6 +107,12 @@ export interface SkillFile {
   sizeBytes: number;
   lastModified: string;
   previewLines: string[];
+  /** Canonical file path with every symlink resolved; equal for skills that are the same file. */
+  realPath?: string;
+  /** True when the skill is reached through a symlink at or below its skills directory. */
+  isSymlink?: boolean;
+  /** True when writing this skill changes a global skill (GET /api/skills only). */
+  requiresGlobalConfirm?: boolean;
 }
 
 export interface ScanError {

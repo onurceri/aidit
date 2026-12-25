@@ -1,5 +1,5 @@
 import { readConfigFile } from './configParser.js';
-import { extractMcp } from './mcpExtractor.js';
+import { extractMcp, noMcp } from './mcpExtractor.js';
 import { dialectForFile, type DialectId, type DialectOptions } from './dialects.js';
 import { getAgentInfo } from '../registry/agents.js';
 import {
@@ -61,9 +61,7 @@ export function readConfig(target: ConfigTarget): ConfigResult {
     }
   }
 
-  const mcp = parsed
-    ? extractMcp(parsed, dialect, options)
-    : { dialect: null, canAddServers: false, canToggleServers: false, servers: [] };
+  const mcp = parsed ? extractMcp(parsed, dialect, options) : noMcp();
 
   return {
     pathEntryId,
@@ -75,6 +73,7 @@ export function readConfig(target: ConfigTarget): ConfigResult {
     dialect: mcp.dialect,
     canAddServers: mcp.canAddServers,
     canToggleServers: mcp.canToggleServers,
+    capabilities: mcp.capabilities,
     mcpServers: mcp.servers,
     parseError,
     lastModified: meta.lastModified,

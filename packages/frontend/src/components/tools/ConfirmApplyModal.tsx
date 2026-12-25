@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { AlertTriangle, Loader } from 'lucide-react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 
 interface ConfirmApplyModalProps {
   open: boolean;
@@ -22,29 +23,39 @@ export function ConfirmApplyModal({
   onConfirm,
   onCancel,
 }: ConfirmApplyModalProps) {
+  const id = useId();
+  const cancel = () => {
+    if (!busy) onCancel();
+  };
+  const dialogRef = useDialogFocus(open, cancel);
+
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      role="dialog"
-      aria-modal="true"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={cancel} aria-hidden />
       <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={() => {
-          if (!busy) onCancel();
-        }}
-        aria-hidden
-      />
-      <div className="relative mx-4 w-full max-w-lg rounded-md border border-border bg-surface p-6 shadow-md">
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={description ? `${id}-description` : undefined}
+        tabIndex={-1}
+        className="relative mx-4 w-full max-w-lg rounded-md border border-border bg-surface p-6 shadow-md"
+      >
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-3">
             <AlertTriangle className="h-4 w-4 text-fg" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="text-base font-semibold text-fg">{title}</h3>
-            {description ? <p className="mt-1.5 text-sm text-fg-2">{description}</p> : null}
+            <h3 id={`${id}-title`} className="text-base font-semibold text-fg">
+              {title}
+            </h3>
+            {description ? (
+              <p id={`${id}-description`} className="mt-1.5 text-sm text-fg-2">
+                {description}
+              </p>
+            ) : null}
           </div>
         </div>
         {children ? (

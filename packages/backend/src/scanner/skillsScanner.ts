@@ -1,6 +1,15 @@
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { basename, dirname, extname, resolve as resolvePath, isAbsolute } from 'node:path';
+import {
+  basename,
+  dirname,
+  extname,
+  join,
+  relative,
+  resolve as resolvePath,
+  isAbsolute,
+} from 'node:path';
 import fg from 'fast-glob';
+import { canonicalizePath } from '../canonicalPath.js';
 import type { SkillsDirResult, SkillFile } from './types.js';
 
 const SKILL_ENTRY_GLOB = '**/SKILL.md';
@@ -61,7 +70,16 @@ export function sanitizeSkillSlug(value: string): string | null {
   return trimmed;
 }
 
-export function toSkillFile(filePath: string): SkillFile {
+/**
+ * True when `filePath` is reached through a symlink at or below `root`. Links
+ * above the skills directory (such as `/tmp` on macOS) do not count.
+ */
+export function isLinkedSkillPath(root: string, filePath: string): boolean {
+  const unlinked = join(canonicalizePath(dirname(root)), basename(root), relative(root, filePath));
+  return canonicalizePath(filePath) !== unlinked;
+}
+
+export function toSkillFile(filePath: string, root: string = dirname(filePath)): SkillFile {
   let sizeBytes = 0;
   let lastModified = new Date(0).toISOString();
 
@@ -89,6 +107,8 @@ export function toSkillFile(filePath: string): SkillFile {
     sizeBytes,
     lastModified,
     previewLines: readPreviewLines(filePath),
+    realPath: canonicalizePath(filePath),
+    isSymlink: isLinkedSkillPath(root, filePath),
   };
 }
 
@@ -107,7 +127,7 @@ function scanDirectory(absolutePath: string): SkillFile[] {
   }
 
   if (stat.isFile()) {
-    return extname(cwd).toLowerCase() === '.md' ? [toSkillFile(cwd)] : [];
+    return extname(cwd).toLowerCase() === '.md' ? [toSkillFile(cwd, cwd)] : [];
   }
 
   let files: string[];
@@ -122,7 +142,7 @@ function scanDirectory(absolutePath: string): SkillFile[] {
     return [];
   }
 
-  return files.map(toSkillFile).sort((a, b) => a.name.localeCompare(b.name));
+  return files.map((file) => toSkillFile(file, cwd)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function scanSkillsDir(absolutePath: string, scope: 'global' | 'project'): SkillsDirResult {

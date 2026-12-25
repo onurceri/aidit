@@ -17,7 +17,9 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 - **Workspace selection** in Settings. One active project directory is shared by scanning, the file watcher, skills and config writes, and a saved list of project directories can be switched. Settings validates directories, ports and retention and rejects unknown keys.
 - **Structured OAuth fields** for Claude Code HTTP/SSE servers (`clientId`, `callbackPort`) and opencode remote servers (`client_id`, `scope`, `oauth: false`). This edits config only and does not run OAuth login flows or manage tokens.
 - **Virtual project config entries** for Claude Code local project servers in `~/.claude.json` `projects[...]` and Continue `.continue/mcpServers/*.yaml` files. Direct writes to parent containers and glob patterns are rejected.
-- **Skill copy** to project skills folders with preview, overwrite confirmation, backups and conflict checks. Copy transfers only the selected single file and does not copy sibling assets.
+- **Skill copy** to global and project skills folders with preview, overwrite confirmation, backups and conflict checks. Scripts and assets next to the skill can be included, up to 500 files and 50 MB.
+- **Global skills** can be edited, created, restored and used as a copy destination. Each write shows the affected file and asks for confirmation.
+- **Linked skills** open and save. Edits go to the real file and keep the link, a "Linked" badge shows the real path, and totals count a shared skill once.
 - **Offline diagnostics** route and UI. Checks cover command availability on PATH, executable absolute or `~` paths, missing environment values, placeholder env values and URL syntax. Commands are not run and URLs are not contacted.
 - **Portable MCP profiles** with JSON import/export, browser-local storage and bulk apply. Sensitive fields are redacted to environment placeholders.
 - **Per-file skill backups** and restore with conflict checks.
@@ -32,7 +34,10 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 - Config backups are scoped under `backups/<pathEntryId>/<targetHash>/` so project entries do not mix backups. Skill backups live under `backups/skills/`. Legacy flat backups remain listed only for entries with stable paths and are not attributed to project-relative entries. Backup retention accepts 1 to 1000, and write history is bounded.
 - Config and skill writes check expected target paths and modification times or content hashes, returning a conflict for stale edits. Symlinked config targets are canonicalized so the real target is replaced and the symlink is kept.
 - Structured server edits preserve existing optional fields and unknown OAuth fields. Malformed collection shapes and unsupported or invalid OAuth fields are rejected instead of overwritten. Untouched `disabledMcpServers` lists are not rewritten.
-- Global skills directories are read-only. Edits, creates, restores and copy destinations are limited to project skills directories.
+- Structured YAML and TOML edits keep the comments and formatting of everything they did not change. A comment directly above a deleted entry stays in the file.
+- Every page updates live, including added and removed skills, and catches up after the connection was lost. Unsaved edits are kept, and saving over a file that changed in the meantime reports a conflict.
+- Compare & sync takes what each format can hold from the backend, so its warnings about lost fields match what is written.
+- Dialogs move and trap focus, close with Escape and return focus when they close.
 - JSONC detection covers Cursor and VS Code `mcp.json` files. Comment-only YAML files parse as empty configs.
 - Frontend routes and Monaco load on demand. The built `index.html` has no Monaco preload.
 - Newly created aidit data directories, database files, WAL/SHM files, backups and skill backups use owner-only permissions. Existing directories are left unchanged.
@@ -41,7 +46,9 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 ### Fixed
 
 - Demo setup requires an empty directory and screenshot capture checks for demo data.
-
+- Codex and opencode entries no longer get environment or header fields that those tools reject for the server type.
+- Editing a YAML entry that uses an anchor no longer changes other entries that share it.
+- API errors, including malformed JSON and unknown routes, return JSON without stack traces or local paths.
 - Config writes to symlinks replace the canonical target instead of replacing the symlink.
 - Successive structured server edits keep existing args, env and headers and only touch `disabledMcpServers` when needed.
 - Overlapping registered skills directories resolve to the most specific entry.
@@ -51,8 +58,10 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 ### Security
 
 - Backups, backup reads and write history are scoped to the canonical file target so a project path cannot restore another project's backup.
-- Skill writes and restores enforce registry containment, conflict checks and backups. Global skills are read-only.
-- Profile create, import, preview, save and export redact token, key, auth, sensitive URL and secret-like argument values. Redaction is best effort, so review profiles before sharing them.
+- Skill writes and restores enforce registry containment, conflict checks and backups. Writes to global skills require explicit confirmation.
+- Profile create, import, preview, save and export redact token, key, auth, sensitive URL and secret-like argument values. Passwords in connection strings, `-e KEY=value` arguments and tokens in URLs that contain `${VAR}` are covered too, while references such as `${env:VAR}` and `${input:id}` are kept. Redaction is best effort, so review profiles before sharing them.
+- Path registry backups are readable only by their owner and follow the retention limit.
+- DOMPurify is updated to a patched version, including the copy bundled with Monaco.
 
 ## [0.2.0] - 2026-10-08
 

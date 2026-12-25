@@ -1,7 +1,7 @@
 {
   "name": "aidit",
   "version": "0.2.0",
-  "description": "Local dashboard for managing MCP servers and agent skills across Claude Code, Codex, Cursor, Gemini CLI, VS Code and 25+ AI coding tools. Localhost only, no cloud, no telemetry.",
+  "description": "Local dashboard for managing MCP servers and agent skills across Claude Code, Codex, Cursor, Copilot, VS Code and 30 more AI coding tools. Localhost only, no cloud, no telemetry.",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -60,7 +60,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm --filter @aidit/backend exec vitest run",
+    "test": "pnpm -r run test",
     "format:check": "prettier --check .",
     "prepublishOnly": "pnpm build && pnpm test"
   },
@@ -71,15 +71,22 @@
     "js-yaml": "^4.3.3",
     "jsonc-parser": "^3.3.1",
     "smol-toml": "^1.9.1",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "dompurify": "^3.4.18"
+    }
   }
 }

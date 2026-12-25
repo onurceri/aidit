@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw,
@@ -10,12 +10,12 @@ import {
   FolderGit2,
 } from 'lucide-react';
 import { useScan } from '../hooks/useScan';
-import { useWatcher } from '../hooks/useWatcher';
-import type { AgentResult, WsEvent } from '../api/client';
+import type { AgentResult } from '../api/client';
 import { getAgentIcon } from '../lib/icons';
 import { relativeTime } from '../lib/time';
 import { displayPath } from '../lib/paths';
 import { Page, EmptyState } from '../components/Layout';
+import { uniqueSkillCount } from '../lib/skills';
 
 interface AgentStats {
   servers: number;
@@ -159,17 +159,8 @@ function MissingChip({ agent }: { agent: AgentResult }) {
 
 export function Overview() {
   const { scanResult, loading, error, lastScanned, refresh } = useScan();
-  const { subscribe, unsubscribe } = useWatcher();
   const [query, setQuery] = useState('');
   const [showMissing, setShowMissing] = useState(false);
-
-  useEffect(() => {
-    const handler = (event: WsEvent) => {
-      if (event.event === 'scan:full') refresh();
-    };
-    subscribe('scan:full', handler);
-    return () => unsubscribe('scan:full', handler);
-  }, [subscribe, unsubscribe, refresh]);
 
   const agents = useMemo(() => scanResult?.agents ?? [], [scanResult]);
   const found = useMemo(
@@ -196,7 +187,7 @@ export function Overview() {
       detected: detected.length,
       servers: detected.reduce((n, s) => n + s.servers, 0),
       enabled: detected.reduce((n, s) => n + s.enabled, 0),
-      skills: detected.reduce((n, s) => n + s.skills, 0),
+      skills: uniqueSkillCount(agents.filter((a) => a.found).flatMap((a) => a.skillsDirs)),
       errors: detected.reduce((n, s) => n + s.parseErrors, 0),
     };
   }, [agents]);
@@ -230,7 +221,7 @@ export function Overview() {
         </>
       }
     >
-      {error ? (
+      {error && !scanResult ? (
         <div className="card p-4 mb-6 flex items-start gap-3">
           <AlertTriangle className="w-4 h-4 text-fg flex-shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">

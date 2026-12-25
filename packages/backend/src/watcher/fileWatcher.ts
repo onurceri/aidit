@@ -17,6 +17,8 @@ type DirEntry = { prefix: string; pathEntryId: string };
 type GlobEntry = { regex: RegExp; pathEntryId: string; virtual: boolean };
 type ConfigEventName = 'config:changed' | 'config:added' | 'config:removed';
 
+const READY_TIMEOUT_MS = 3000;
+
 let watcher: chokidar.FSWatcher | null = null;
 let watcherInitialized = false;
 let reinitChain: Promise<void> = Promise.resolve();
@@ -242,25 +244,36 @@ async function performReinitialize(): Promise<void> {
     watcher = null;
   }
 
+  const entries = getEnabledPaths();
+  buildLookups(entries);
+
+  // Watch again before telling clients to rescan, so no change falls in between.
+  if (watcherInitialized) {
+    const watchPaths = resolveWatchPaths(entries);
+    watcher = createWatcher(watchPaths);
+    if (watchPaths.length > 0) await whenReady(watcher);
+  }
+
   broadcast({
     event: 'registry:updated',
     timestamp: new Date().toISOString(),
   });
 
-  const result = scan({ triggeredBy: 'file_change' });
-
   broadcast({
     event: 'scan:full',
-    data: result,
+    data: scan({ triggeredBy: 'file_change' }),
   });
+}
 
-  const entries = getEnabledPaths();
-  buildLookups(entries);
-
-  if (watcherInitialized) {
-    const watchPaths = resolveWatchPaths(entries);
-    watcher = createWatcher(watchPaths);
-  }
+/** Resolves on chokidar's `ready`, or after a timeout so a reinit can never hang. */
+function whenReady(w: chokidar.FSWatcher): Promise<void> {
+  return new Promise((done) => {
+    const timer = setTimeout(done, READY_TIMEOUT_MS);
+    w.once('ready', () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
 }
 
 export function reinitializeWatcher(): Promise<void> {

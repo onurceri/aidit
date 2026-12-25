@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
 } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
+import { canonicalizePath } from '../canonicalPath.js';
 import { BACKUP_BASE } from '../dataDir.js';
 import { getSetting } from '../db/settings.js';
 import { ensurePrivateDir, setPrivateFileMode } from '../privateFs.js';
@@ -73,6 +75,34 @@ function isMissingPathError(err: unknown): boolean {
   );
 }
 
+/** True when any existing component of `path` is a symlink. */
+export function hasSymlinkComponent(path: string): boolean {
+  let current = path;
+  for (;;) {
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true;
+    } catch {
+      /* this component does not exist yet */
+    }
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+/**
+ * Refuses to write when `path` no longer resolves to the `realPath` that was
+ * authorised, or when a link has appeared somewhere along the real path.
+ */
+function assertSamePhysicalTarget(path: string, realPath: string): void {
+  if (canonicalizePath(path) !== realPath || hasSymlinkComponent(realPath)) {
+    throw Object.assign(new Error('The file now resolves to a different location'), {
+      statusCode: 409,
+      code: 'path_changed',
+    });
+  }
+}
+
 export function readSkillSnapshot(absolutePath: string): SkillSnapshot {
   if (!existsSync(absolutePath)) {
     return {
@@ -129,34 +159,52 @@ function listBackupsInDir(dir: string): SkillBackupEntry[] {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.filename.localeCompare(a.filename));
 }
 
-function createBackupForFile(absolutePath: string, content: string): string {
+function createBackupForFile(realPath: string, content: Buffer): string {
   ensurePrivateDir(SKILLS_BACKUP_BASE);
-  const dir = fileBackupDir(absolutePath);
+  const dir = fileBackupDir(realPath);
   ensurePrivateDir(dir);
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = `${timestamp}-${randomBytes(4).toString('hex')}.bak`;
   const backupPath = join(dir, filename);
-  writeFileSync(backupPath, content, { encoding: 'utf-8', mode: 0o600 });
+  writeFileSync(backupPath, content, { mode: 0o600, flag: 'wx' });
   setPrivateFileMode(backupPath);
   return backupPath;
 }
 
-export function listSkillBackups(absolutePath: string): SkillBackupEntry[] {
-  return listBackupsInDir(fileBackupDir(absolutePath));
+/**
+ * Backups are keyed by the canonical file. Older versions keyed them by the path
+ * that was requested, so that directory is still consulted for linked files.
+ */
+function backupDirs(path: string, realPath: string): string[] {
+  return [...new Set([fileBackupDir(realPath), fileBackupDir(path)])];
 }
 
-export function pruneSkillBackups(absolutePath: string, maxCount?: number): void {
-  pruneBackupsInDir(fileBackupDir(absolutePath), maxCount);
+export function listSkillBackups(
+  path: string,
+  realPath: string = canonicalizePath(path),
+): SkillBackupEntry[] {
+  return backupDirs(path, realPath)
+    .flatMap(listBackupsInDir)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.filename.localeCompare(a.filename));
 }
 
-export function readSkillBackupContent(absolutePath: string, filename: string): string {
+export function pruneSkillBackups(realPath: string, maxCount?: number): void {
+  pruneBackupsInDir(fileBackupDir(realPath), maxCount);
+}
+
+export function readSkillBackupContent(
+  path: string,
+  filename: string,
+  realPath: string = canonicalizePath(path),
+): string {
   if (!BACKUP_FILENAME.test(filename) || filename.includes('..')) {
     throw Object.assign(new Error('Invalid backup filename'), { statusCode: 400 });
   }
-  const dir = fileBackupDir(absolutePath);
-  const backupPath = join(dir, filename);
-  if (!existsSync(backupPath)) {
+  const backupPath = backupDirs(path, realPath)
+    .map((dir) => join(dir, filename))
+    .find((candidate) => existsSync(candidate));
+  if (!backupPath) {
     throw Object.assign(new Error(`Backup file not found: ${filename}`), { statusCode: 404 });
   }
   return readFileSync(backupPath, 'utf-8');
@@ -169,53 +217,62 @@ export interface SafeSkillWriteOptions {
   expectedContentHash?: string | null;
   /** Set false when restoring to skip conflict checks (not currently used by routes). */
   checkConflict?: boolean;
+  /** Canonical target that was authorised. The write fails if the path resolves elsewhere. */
+  realPath?: string;
 }
 
 export interface SafeSkillWriteResult {
   path: string;
+  realPath: string;
   content: string;
   lastModified: string;
   contentHash: string;
   backupPath: string | null;
 }
 
-/** Backs up the current file (if any), then writes atomically via a sibling temp file. */
-export function safeWriteSkillFile(
-  absolutePath: string,
-  content: string,
-  options: SafeSkillWriteOptions = {},
-): SafeSkillWriteResult {
-  const before = readSkillSnapshot(absolutePath);
-  const checkConflict = options.checkConflict !== false;
+export function assertNoSkillConflict(before: SkillSnapshot, options: SafeSkillWriteOptions): void {
+  if (options.checkConflict === false) return;
 
-  if (checkConflict) {
-    if (Object.prototype.hasOwnProperty.call(options, 'expectedLastModified')) {
-      const expected = options.expectedLastModified;
-      if (expected === null) {
-        if (before.exists) {
-          throw new SkillWriteConflictError('File was created on disk since it was loaded', before);
-        }
-      } else if (!before.exists || before.lastModified !== expected) {
-        throw new SkillWriteConflictError('File changed on disk since it was loaded', before);
+  if (Object.prototype.hasOwnProperty.call(options, 'expectedLastModified')) {
+    const expected = options.expectedLastModified;
+    if (expected === null) {
+      if (before.exists) {
+        throw new SkillWriteConflictError('File was created on disk since it was loaded', before);
       }
-    }
-
-    if (Object.prototype.hasOwnProperty.call(options, 'expectedContentHash')) {
-      const expected = options.expectedContentHash;
-      if (expected === null) {
-        if (before.exists) {
-          throw new SkillWriteConflictError('File was created on disk since it was loaded', before);
-        }
-      } else if (!before.exists || before.contentHash !== expected) {
-        throw new SkillWriteConflictError('File changed on disk since it was loaded', before);
-      }
+    } else if (!before.exists || before.lastModified !== expected) {
+      throw new SkillWriteConflictError('File changed on disk since it was loaded', before);
     }
   }
 
+  if (Object.prototype.hasOwnProperty.call(options, 'expectedContentHash')) {
+    const expected = options.expectedContentHash;
+    if (expected === null) {
+      if (before.exists) {
+        throw new SkillWriteConflictError('File was created on disk since it was loaded', before);
+      }
+    } else if (!before.exists || before.contentHash !== expected) {
+      throw new SkillWriteConflictError('File changed on disk since it was loaded', before);
+    }
+  }
+}
+
+/**
+ * Binary-safe backup and atomic write to the canonical `realPath`, so a symlink
+ * at `path` survives. `executable` replaces the execute bits when supplied.
+ */
+export function writeSkillBytes(
+  path: string,
+  realPath: string,
+  data: Buffer,
+  executable?: number,
+): string | null {
+  assertSamePhysicalTarget(path, realPath);
+  const exists = existsSync(realPath);
+
   let backupPath: string | null = null;
-  if (before.exists) {
+  if (exists) {
     try {
-      backupPath = createBackupForFile(absolutePath, before.content);
+      backupPath = createBackupForFile(realPath, readFileSync(realPath));
     } catch (err) {
       throw Object.assign(
         new Error(`Failed to create backup: ${err instanceof Error ? err.message : String(err)}`),
@@ -224,30 +281,33 @@ export function safeWriteSkillFile(
     }
   }
 
-  const targetDir = dirname(absolutePath);
-  mkdirSync(targetDir, { recursive: true });
-  const tempPath = join(
-    targetDir,
-    `.${basename(absolutePath)}.aidit-${randomBytes(6).toString('hex')}`,
-  );
-  const mode = before.exists ? statSync(absolutePath).mode & 0o777 : 0o644;
+  const targetDir = dirname(realPath);
+  const currentMode = exists ? statSync(realPath).mode & 0o777 : 0o644;
+  const mode = executable === undefined ? currentMode : (currentMode & ~0o111) | executable;
+  let tempPath: string | null = null;
 
   try {
-    writeFileSync(tempPath, content, { encoding: 'utf-8', mode });
-    if (before.exists) {
+    mkdirSync(targetDir, { recursive: true });
+    assertSamePhysicalTarget(path, realPath);
+    tempPath = join(targetDir, `.${basename(realPath)}.aidit-${randomBytes(6).toString('hex')}`);
+    writeFileSync(tempPath, data, { mode, flag: 'wx' });
+    if (exists || executable !== undefined) {
       try {
         chmodSync(tempPath, mode);
       } catch {
         /* best effort */
       }
     }
-    renameSync(tempPath, absolutePath);
+    renameSync(tempPath, realPath);
   } catch (err) {
-    try {
-      unlinkSync(tempPath);
-    } catch {
-      /* ignore */
+    if (tempPath) {
+      try {
+        unlinkSync(tempPath);
+      } catch {
+        /* ignore */
+      }
     }
+    if (typeof err === 'object' && err !== null && 'statusCode' in err) throw err;
     if (isMissingPathError(err)) {
       throw Object.assign(new Error('File disappeared while writing'), { statusCode: 409 });
     }
@@ -258,16 +318,31 @@ export function safeWriteSkillFile(
   }
 
   try {
-    pruneSkillBackups(absolutePath);
+    pruneSkillBackups(realPath);
   } catch {
     /* non-fatal */
   }
 
-  const stat = statSync(absolutePath);
+  return backupPath;
+}
+
+/** Checks for conflicts, then backs up and atomically writes a text skill file. */
+export function safeWriteSkillFile(
+  absolutePath: string,
+  content: string,
+  options: SafeSkillWriteOptions = {},
+): SafeSkillWriteResult {
+  const realPath = options.realPath ?? canonicalizePath(absolutePath);
+  assertSamePhysicalTarget(absolutePath, realPath);
+  assertNoSkillConflict({ ...readSkillSnapshot(realPath), path: absolutePath }, options);
+
+  const backupPath = writeSkillBytes(absolutePath, realPath, Buffer.from(content, 'utf-8'));
+
   return {
     path: absolutePath,
+    realPath,
     content,
-    lastModified: stat.mtime.toISOString(),
+    lastModified: statSync(realPath).mtime.toISOString(),
     contentHash: hashContent(content),
     backupPath,
   };

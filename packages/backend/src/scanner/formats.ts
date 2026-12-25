@@ -10,6 +10,9 @@ import {
 import { load as parseYaml, dump as dumpYaml } from 'js-yaml';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import type { ConfigFormat } from './types.js';
+import { deepEqual } from './textEdit.js';
+import { editToml } from './tomlEdit.js';
+import { editYaml } from './yamlEdit.js';
 
 export function detectFormat(filePath: string): ConfigFormat {
   const ext = extname(filePath).toLowerCase();
@@ -46,7 +49,8 @@ export function parseContent(content: string, format: ConfigFormat): ParsedConte
     if (format === 'yaml') {
       value = parseYaml(content);
     } else if (format === 'toml') {
-      value = parseToml(content);
+      // smol-toml rejects a byte order mark.
+      value = parseToml(content.replace(/^\uFEFF/, ''));
     } else {
       const errors: ParseError[] = [];
       const isJsonc = format === 'jsonc';
@@ -90,25 +94,75 @@ function detectIndent(text: string): FormattingOptions {
     : { insertSpaces: true, tabSize: indent.length, eol };
 }
 
+function reemit(next: Record<string, unknown>, format: 'yaml' | 'toml'): string {
+  return format === 'yaml'
+    ? dumpYaml(next, { lineWidth: -1, noRefs: true })
+    : stringifyToml(next) + '\n';
+}
+
+export interface SerializedContent {
+  text: string;
+  /**
+   * True when a YAML/TOML file could not be edited in place and was re-emitted
+   * from data, losing its comments and formatting.
+   */
+  reemitted: boolean;
+}
+
+/** Edits YAML/TOML in place, accepting the result only if it parses back to `next`. */
+function preserve(
+  original: string,
+  next: Record<string, unknown>,
+  format: 'yaml' | 'toml',
+): SerializedContent {
+  if (original.trim() === '') return { text: reemit(next, format), reemitted: false };
+  try {
+    const before = parseContent(original, format).parsed;
+    if (before) {
+      if (deepEqual(before, next)) return { text: original, reemitted: false };
+      const edit = format === 'yaml' ? editYaml : editToml;
+      const text = edit(original, before, next);
+      const check = parseContent(text, format).parsed;
+      if (check && deepEqual(check, next)) return { text, reemitted: false };
+    }
+  } catch {
+    // Any editor failure falls through to the full re-emit.
+  }
+  return { text: reemit(next, format), reemitted: true };
+}
+
 /**
  * Serializes `next` for a file that previously contained `original`.
  *
- * JSON/JSONC are edited surgically with jsonc-parser so comments, key order and
- * formatting outside the changed collection survive. YAML and TOML are re-emitted.
+ * All formats are edited surgically so that comments, key order and formatting
+ * outside the changed entries survive. `changedPaths` drives JSON/JSONC; YAML and
+ * TOML are diffed against the original.
  */
+export function serializeContentDetailed(
+  original: string,
+  next: Record<string, unknown>,
+  format: ConfigFormat,
+  changedPaths: (string | number)[][] = [],
+): SerializedContent {
+  if (format === 'yaml' || format === 'toml') return preserve(original, next, format);
+  return { text: serializeJson(original, next, changedPaths), reemitted: false };
+}
+
+/** {@link serializeContentDetailed} without the re-emit flag. */
 export function serializeContent(
   original: string,
   next: Record<string, unknown>,
   format: ConfigFormat,
   changedPaths: (string | number)[][] = [],
 ): string {
-  if (format === 'yaml') {
-    return dumpYaml(next, { lineWidth: -1, noRefs: true });
-  }
-  if (format === 'toml') {
-    return stringifyToml(next) + '\n';
-  }
+  return serializeContentDetailed(original, next, format, changedPaths).text;
+}
 
+function serializeJson(
+  original: string,
+  next: Record<string, unknown>,
+  changedPaths: (string | number)[][],
+): string {
   if (original.trim() === '' || changedPaths.length === 0) {
     return JSON.stringify(next, null, 2) + '\n';
   }
