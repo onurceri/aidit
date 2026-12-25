@@ -27,6 +27,21 @@ function hasOwn(obj: Raw, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
+/**
+ * Copies parsed data so YAML aliases stop sharing objects: changing one entry
+ * must not silently change the entries that alias it.
+ */
+function unshare<T>(value: T, seen = new Set<unknown>()): T {
+  if (!Array.isArray(value) && !isRecord(value)) return value;
+  if (value instanceof Date || seen.has(value)) return value;
+  seen.add(value);
+  const copy = Array.isArray(value)
+    ? value.map((item) => unshare(item, seen))
+    : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, unshare(v, seen)]));
+  seen.delete(value);
+  return copy as T;
+}
+
 /** Ensures the collection at `path` exists and returns it, refusing shape changes. */
 function ensureCollection(root: Raw, path: string[], shape: 'record' | 'array'): Raw | unknown[] {
   let current: Raw = root;
@@ -201,7 +216,7 @@ function applyOAuthToEntry(
 
 /**
  * Applies a structured MCP server change to config text and returns the new text.
- * JSON/JSONC edits touch only the affected entries, so comments elsewhere survive.
+ * Edits touch only the affected entries, so comments elsewhere survive.
  */
 export function applyServerOperation(
   content: string,
@@ -211,8 +226,11 @@ export function applyServerOperation(
   operation: ServerOperation,
   agent?: string | null,
 ): string {
-  const { parsed, error } = parseContent(content, format);
-  if (!parsed) throw new SafeWriteError(error ?? 'Config could not be parsed', 400);
+  const result = parseContent(content, format);
+  if (!result.parsed) {
+    throw new SafeWriteError(result.error ?? 'Config could not be parsed', 400);
+  }
+  const parsed = unshare(result.parsed);
 
   const resolved = resolveDialect(parsed, preferred);
   if (!resolved) {
