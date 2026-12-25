@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowRight, Loader, PackageOpen } from 'lucide-react';
 import type { FileOption } from '../../lib/compare';
+import { displayPath } from '../../lib/paths';
 
 interface SyncNoticesProps {
   sourceOption: FileOption;
@@ -42,14 +43,14 @@ export function SyncNotices({
           <p className="text-xs uppercase tracking-wide text-fg-3">Source</p>
           <p className="mt-1 text-sm font-medium text-fg truncate">{sourceOption.label}</p>
           <p className="text-xs text-fg-2 font-mono truncate" title={sourceConfig.absolutePath}>
-            {sourceConfig.absolutePath}
+            {displayPath(sourceConfig.absolutePath)}
           </p>
         </div>
         <div className="card p-3 min-w-0">
           <p className="text-xs uppercase tracking-wide text-fg-3">Target</p>
           <p className="mt-1 text-sm font-medium text-fg truncate">{targetOption.label}</p>
           <p className="text-xs text-fg-2 font-mono truncate" title={targetConfig.absolutePath}>
-            {targetConfig.absolutePath}
+            {displayPath(targetConfig.absolutePath)}
           </p>
         </div>
       </div>

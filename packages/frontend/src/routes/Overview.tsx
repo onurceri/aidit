@@ -15,6 +15,7 @@ import { getAgentIcon } from '../lib/icons';
 import { relativeTime } from '../lib/time';
 import { displayPath } from '../lib/paths';
 import { Page, EmptyState } from '../components/Layout';
+import { uniqueSkillCount } from '../lib/skills';
 
 interface AgentStats {
   servers: number;
@@ -186,7 +187,7 @@ export function Overview() {
       detected: detected.length,
       servers: detected.reduce((n, s) => n + s.servers, 0),
       enabled: detected.reduce((n, s) => n + s.enabled, 0),
-      skills: detected.reduce((n, s) => n + s.skills, 0),
+      skills: uniqueSkillCount(agents.filter((a) => a.found).flatMap((a) => a.skillsDirs)),
       errors: detected.reduce((n, s) => n + s.parseErrors, 0),
     };
   }, [agents]);

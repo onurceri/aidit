@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import type { PendingCopy } from '../../hooks/useServerCopy';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { DiffView } from '../DiffView';
+import { displayPath } from '../../lib/paths';
 
 interface CopyDialogProps {
   pendingCopy: PendingCopy;
@@ -49,11 +50,13 @@ export function CopyDialog({ pendingCopy, busy, onConfirm, onCancel }: CopyDialo
             <div id={`${id}-description`} className="mt-1.5 space-y-1 text-xs text-fg-2">
               <p className="break-all">
                 <span className="text-fg-3">From:</span>{' '}
-                <span className="font-mono">{pendingCopy.fromConfig.absolutePath}</span>
+                <span className="font-mono">
+                  {displayPath(pendingCopy.fromConfig.absolutePath)}
+                </span>
               </p>
               <p className="break-all">
                 <span className="text-fg-3">To:</span>{' '}
-                <span className="font-mono">{pendingCopy.toConfig.absolutePath}</span>
+                <span className="font-mono">{displayPath(pendingCopy.toConfig.absolutePath)}</span>
               </p>
             </div>
             {pendingCopy.losses.length > 0 ? (

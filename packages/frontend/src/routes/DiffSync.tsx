@@ -16,6 +16,7 @@ import {
   serversEqual,
   type ComparedServer,
 } from '../lib/compare';
+import { displayPath } from '../lib/paths';
 
 export function DiffSync() {
   const { scanResult, loading, error, refresh } = useScan();
@@ -216,7 +217,7 @@ export function DiffSync() {
           <ConfirmModal
             open
             title={`Sync ${servers} to ${pendingSync.toLabel}`}
-            description={`This will copy ${count} lossless server${count !== 1 ? 's' : ''} (${pendingSync.names.join(', ')}) from ${pendingSync.fromConfig.absolutePath} to ${pendingSync.toConfig.absolutePath}.`}
+            description={`This will copy ${count} lossless server${count !== 1 ? 's' : ''} (${pendingSync.names.join(', ')}) from ${displayPath(pendingSync.fromConfig.absolutePath)} to ${displayPath(pendingSync.toConfig.absolutePath)}.`}
             confirmLabel={`Sync ${servers}`}
             variant="default"
             onConfirm={() => {

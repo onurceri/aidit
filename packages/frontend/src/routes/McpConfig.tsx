@@ -22,6 +22,7 @@ import {
   getPrimaryConfig,
   PROJECT_TARGET,
 } from '../lib/mcpTargets';
+import { displayPath } from '../lib/paths';
 
 const EDITOR_LANGUAGE = { json: 'json', jsonc: 'json', yaml: 'yaml', toml: 'ini' } as const;
 
@@ -285,7 +286,7 @@ export function McpConfig() {
         <ConfirmModal
           open
           title={`Delete ${deleteTarget.name}?`}
-          description={`This removes "${deleteTarget.name}" from ${deleteTarget.base.absolutePath}. A backup is kept.`}
+          description={`This removes "${deleteTarget.name}" from ${displayPath(deleteTarget.base.absolutePath)}. A backup is kept.`}
           confirmLabel="Delete"
           onConfirm={() => void deleteServer(deleteTarget)}
           onCancel={() => setDeleteTarget(null)}
