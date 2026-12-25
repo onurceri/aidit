@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useId } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import {
   X,
   Loader,
@@ -12,9 +12,7 @@ import {
   Check,
   ChevronLeft,
 } from 'lucide-react';
-import { createPatch } from 'diff';
-import { html } from 'diff2html';
-import 'diff2html/bundles/css/diff2html.min.css';
+import { TextDiff } from './TextDiff';
 import { JsonEditor } from './JsonEditor';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../context/ToastContext';
@@ -101,29 +99,6 @@ function formatTimestamp(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function DiffView({
-  oldStr,
-  newStr,
-  oldLabel,
-  newLabel,
-}: {
-  oldStr: string;
-  newStr: string;
-  oldLabel: string;
-  newLabel: string;
-}) {
-  const diffHtml = useMemo(() => {
-    const patch = createPatch('config', oldStr, newStr, oldLabel, newLabel);
-    return html(patch, {
-      drawFileList: false,
-      matching: 'lines',
-      outputFormat: 'side-by-side',
-    });
-  }, [oldStr, newStr, oldLabel, newLabel]);
-
-  return <div className="text-xs" dangerouslySetInnerHTML={{ __html: diffHtml }} />;
 }
 
 export function ConfigHistory({
@@ -439,10 +414,10 @@ export function ConfigHistory({
           ) : null}
 
           {viewState === 'diff' && diffData ? (
-            <div className="p-4">
-              <DiffView
-                oldStr={diffData.oldStr}
-                newStr={diffData.newStr}
+            <div className="card m-4 overflow-hidden">
+              <TextDiff
+                oldText={diffData.oldStr}
+                newText={diffData.newStr}
                 oldLabel={diffData.oldLabel}
                 newLabel={diffData.newLabel}
               />

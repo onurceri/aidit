@@ -545,81 +545,36 @@ a {
   font-weight: 700;
 }
 
-/* ---------- Diff2html (used in DiffView) — monochrome ---------- */
-.d2h-wrapper,
-.d2h-file-wrapper,
-.d2h-file-header,
-.d2h-files-diff,
-.d2h-code-line,
-.d2h-code-side-line,
-.d2h-diff-table {
-  background: var(--surface) !important;
-  color: var(--fg) !important;
-  border-color: var(--border) !important;
+/* ---------- Diff2html (used in TextDiff) ---------- */
+.d2h-wrapper {
+  --d2h-bg-color: var(--surface);
+  --d2h-border-color: var(--border);
+  --d2h-line-border-color: var(--border);
+  --d2h-dim-color: var(--fg-3);
+  --d2h-empty-placeholder-bg-color: var(--surface-2);
+  --d2h-empty-placeholder-border-color: var(--border);
+  --d2h-info-bg-color: var(--surface-2);
+  --d2h-info-border-color: var(--border);
+  --d2h-ins-bg-color: color-mix(in srgb, var(--ok) 10%, transparent);
+  --d2h-ins-border-color: var(--border);
+  --d2h-ins-highlight-bg-color: color-mix(in srgb, var(--ok) 30%, transparent);
+  --d2h-del-bg-color: color-mix(in srgb, var(--err) 10%, transparent);
+  --d2h-del-border-color: var(--border);
+  --d2h-del-highlight-bg-color: color-mix(in srgb, var(--err) 30%, transparent);
+  --d2h-change-ins-color: var(--d2h-ins-bg-color);
+  --d2h-change-del-color: var(--d2h-del-bg-color);
+  color: var(--fg);
 }
-.d2h-file-header {
-  padding: 8px 12px !important;
-  font-family: 'Inter', sans-serif !important;
-  font-size: 12px !important;
+.d2h-wrapper .d2h-file-wrapper {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
 }
-.d2h-file-name {
-  color: var(--fg) !important;
-  font-weight: 500 !important;
+/* TextDiff labels both sides itself, and a full diff has no skipped lines to mark. */
+.d2h-wrapper .d2h-file-header,
+.diff-full tr:has(> .d2h-info) {
+  display: none;
 }
-.d2h-tag {
-  background: var(--surface-3) !important;
-  color: var(--fg-2) !important;
-  border: 1px solid var(--border) !important;
-  font-size: 11px !important;
-  padding: 1px 6px !important;
-  border-radius: 4px !important;
-  font-weight: 500 !important;
-}
-.d2h-ins {
-  background: rgba(0, 0, 0, 0.04) !important;
-}
-.dark .d2h-ins {
-  background: rgba(255, 255, 255, 0.05) !important;
-}
-.d2h-del {
-  background: rgba(0, 0, 0, 0.08) !important;
-}
-.dark .d2h-del {
-  background: rgba(255, 255, 255, 0.09) !important;
-}
-.d2h-ins.d2h-change,
-.d2h-del.d2h-change {
-  background: rgba(0, 0, 0, 0.06) !important;
-}
-.dark .d2h-ins.d2h-change,
-.dark .d2h-del.d2h-change {
-  background: rgba(255, 255, 255, 0.07) !important;
-}
-.d2h-code-linenumber,
-.d2h-code-side-linenumber {
-  color: var(--fg-3) !important;
-  background: var(--surface-2) !important;
-  border-color: var(--border) !important;
-  font-size: 11px !important;
-}
-.d2h-code-line-prefix,
-.d2h-code-side-line-prefix {
-  color: var(--fg-3) !important;
-}
-.d2h-ins .d2h-code-line-prefix,
-.d2h-ins .d2h-code-side-line-prefix,
-.d2h-ins .d2h-code-linenumber,
-.d2h-ins .d2h-code-side-linenumber {
-  color: var(--fg) !important;
-  background: var(--surface-3) !important;
-}
-.d2h-del .d2h-code-line-prefix,
-.d2h-del .d2h-code-side-line-prefix,
-.d2h-del .d2h-code-linenumber,
-.d2h-del .d2h-code-side-linenumber {
-  color: var(--fg) !important;
-  background: var(--surface-3) !important;
-}
-.d2h-diff-tbody tr td {
-  border-color: var(--border) !important;
+.d2h-wrapper .d2h-code-side-linenumber {
+  border-left-width: 0;
 }

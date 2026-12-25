@@ -5,69 +5,110 @@ import { targetConfigKey } from './targetConfigs';
 
 export interface ComparedServer {
   name: string;
-  source: McpServer | null;
-  target: McpServer | null;
+  left: McpServer | null;
+  right: McpServer | null;
 }
 
 export interface FileOption {
   key: string;
   config: ConfigResult;
+  /** Null for project files that belong to no single agent. */
+  agentId: string | null;
+  owner: string;
+  scopeLabel: string;
   label: string;
 }
 
 export function buildFileOptions(scanResult: ScanResult): FileOption[] {
   const map = new Map<string, FileOption>();
-  const add = (config: ConfigResult, owner: string) => {
+  const add = (config: ConfigResult, owner: string, agentId: string | null) => {
     const key = targetConfigKey(config.pathEntryId, config.absolutePath);
     if (map.has(key)) return;
     const scopeLabel = config.scope === 'project' ? 'Project' : 'Global';
     map.set(key, {
       key,
       config,
+      agentId,
+      owner,
+      scopeLabel,
       label: `${owner} · ${scopeLabel} · ${displayPath(config.absolutePath)}`,
     });
   };
 
   const agents = [...scanResult.agents].sort((a, b) => a.label.localeCompare(b.label));
   for (const agent of agents) {
-    for (const config of agent.configs) add(config, agent.label);
+    for (const config of agent.configs) add(config, agent.label, agent.id);
   }
   for (const config of scanResult.projectConfigs) {
-    add(config, config.scope === 'project' ? 'Project config' : 'Global config');
+    add(config, config.scope === 'project' ? 'Project config' : 'Global config', null);
   }
   return [...map.values()];
 }
 
-export function compareServers(source: McpServer[], target: McpServer[]): ComparedServer[] {
-  const sourceMap = new Map(source.map((s) => [s.name, s]));
-  const targetMap = new Map(target.map((s) => [s.name, s]));
-  return [...new Set([...sourceMap.keys(), ...targetMap.keys()])]
+/** The shortest names that still tell the two files apart. */
+export function shortNames(a: FileOption, b: FileOption): [string, string] {
+  if (a.owner !== b.owner) return [a.owner, b.owner];
+  if (a.scopeLabel !== b.scopeLabel) {
+    return [`${a.owner} (${a.scopeLabel})`, `${b.owner} (${b.scopeLabel})`];
+  }
+  return [displayPath(a.config.absolutePath), displayPath(b.config.absolutePath)];
+}
+
+export function compareServers(left: McpServer[], right: McpServer[]): ComparedServer[] {
+  const leftMap = new Map(left.map((s) => [s.name, s]));
+  const rightMap = new Map(right.map((s) => [s.name, s]));
+  return [...new Set([...leftMap.keys(), ...rightMap.keys()])]
     .sort((a, b) => a.localeCompare(b))
     .map((name) => ({
       name,
-      source: sourceMap.get(name) ?? null,
-      target: targetMap.get(name) ?? null,
+      left: leftMap.get(name) ?? null,
+      right: rightMap.get(name) ?? null,
     }));
+}
+
+export function groupCompared(rows: ComparedServer[]) {
+  const groups = {
+    different: [] as ComparedServer[],
+    onlyLeft: [] as ComparedServer[],
+    onlyRight: [] as ComparedServer[],
+    same: [] as ComparedServer[],
+  };
+  for (const row of rows) {
+    if (!row.right) groups.onlyLeft.push(row);
+    else if (!row.left) groups.onlyRight.push(row);
+    else if (serversEqual(row.left, row.right)) groups.same.push(row);
+    else groups.different.push(row);
+  }
+  return groups;
 }
 
 function sortedEntries(record?: Record<string, string>): [string, string][] {
   return Object.entries(record ?? {}).sort(([a], [b]) => a.localeCompare(b));
 }
 
-function comparable(server: McpServer): string {
-  return JSON.stringify([
-    server.transport,
-    server.command ?? null,
-    server.args ?? [],
-    sortedEntries(server.env),
-    server.url ?? null,
-    sortedEntries(server.headers),
-    server.enabled,
-  ]);
+function comparable(server: McpServer): Record<string, unknown> {
+  return {
+    transport: server.transport,
+    command: server.command ?? null,
+    arguments: server.args ?? [],
+    'environment variables': sortedEntries(server.env),
+    URL: server.url ?? null,
+    headers: sortedEntries(server.headers),
+    'enabled state': server.enabled,
+  };
+}
+
+/** What differs between two servers, in words. Empty when they are equal. */
+export function differingFields(a: McpServer, b: McpServer): string[] {
+  const left = comparable(a);
+  const right = comparable(b);
+  return Object.keys(left).filter(
+    (field) => JSON.stringify(left[field]) !== JSON.stringify(right[field]),
+  );
 }
 
 export function serversEqual(a: McpServer, b: McpServer): boolean {
-  return comparable(a) === comparable(b);
+  return differingFields(a, b).length === 0;
 }
 
 export function canCopyServerToConfig(

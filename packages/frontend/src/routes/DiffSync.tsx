@@ -1,78 +1,61 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Check, Loader, PackageOpen, AlertTriangle, ArrowRightLeft } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Loader,
+  PackageOpen,
+} from 'lucide-react';
 import { useScan } from '../hooks/useScan';
 import { useServerCopy, type PendingCopy, type PendingSync } from '../hooks/useServerCopy';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { ComparisonRow, type CopyDirection } from '../components/diff/ComparisonRow';
+import { CompareSection } from '../components/diff/CompareSection';
 import { CopyDialog } from '../components/diff/CopyDialog';
+import { DifferentRow } from '../components/diff/DifferentRow';
 import { FileSelectors } from '../components/diff/FileSelectors';
-import { SyncNotices } from '../components/diff/SyncNotices';
-import { Page } from '../components/Layout';
+import { OnlyInSection } from '../components/diff/OnlyInSection';
+import { ServerSummary } from '../components/diff/ServerSummary';
+import { EmptyState, Page } from '../components/Layout';
 import {
   buildFileOptions,
-  canCopyServerToConfig,
   compareServers,
   getCopyLosses,
-  serversEqual,
+  groupCompared,
+  shortNames,
   type ComparedServer,
 } from '../lib/compare';
 import { displayPath } from '../lib/paths';
+
+type Side = 'left' | 'right';
+
+const DESCRIPTION = 'See how two config files differ and copy MCP servers between them';
 
 export function DiffSync() {
   const { scanResult, loading, error, refresh } = useScan();
   const { syncing, copyingServer, errors, resetErrors, copy, syncAll } = useServerCopy(refresh);
 
-  const [sourceFileKey, setSourceFileKey] = useState<string>('');
-  const [targetFileKey, setTargetFileKey] = useState<string>('');
-  const [expandedDiff, setExpandedDiff] = useState<string | null>(null);
+  const [leftKey, setLeftKey] = useState('');
+  const [rightKey, setRightKey] = useState('');
+  const [showSame, setShowSame] = useState(false);
   const [pendingSync, setPendingSync] = useState<PendingSync | null>(null);
   const [pendingCopy, setPendingCopy] = useState<PendingCopy | null>(null);
 
   const fileOptions = useMemo(() => (scanResult ? buildFileOptions(scanResult) : []), [scanResult]);
-  const sourceOption = fileOptions.find((option) => option.key === sourceFileKey) ?? null;
-  const targetOption = fileOptions.find((option) => option.key === targetFileKey) ?? null;
-  const sourceConfig = sourceOption?.config ?? null;
-  const targetConfig = targetOption?.config ?? null;
-
-  const compared = useMemo(
-    () =>
-      sourceConfig && targetConfig
-        ? compareServers(sourceConfig.mcpServers, targetConfig.mcpServers)
-        : [],
-    [sourceConfig, targetConfig],
-  );
-  const onlyInSource = compared.filter((c) => c.source && !c.target);
-  const copyable = onlyInSource.filter((c) => canCopyServerToConfig(targetConfig, c.source));
-  const lossless = copyable.filter((c) => getCopyLosses(c.source!, targetConfig!).length === 0);
+  const left = fileOptions.find((option) => option.key === leftKey) ?? null;
+  const right = fileOptions.find((option) => option.key === rightKey) ?? null;
 
   useEffect(() => {
-    setExpandedDiff(null);
+    setShowSame(false);
     setPendingCopy(null);
     setPendingSync(null);
     resetErrors();
-  }, [sourceFileKey, targetFileKey, resetErrors]);
-
-  const openCopy = (row: ComparedServer, direction: CopyDirection) => {
-    const toTarget = direction === 'to-target';
-    const fromConfig = toTarget ? sourceConfig : targetConfig;
-    const toOption = toTarget ? targetOption : sourceOption;
-    const server = toTarget ? row.source : row.target;
-    if (!fromConfig || !toOption || !server) return;
-
-    setPendingCopy({
-      serverName: row.name,
-      server,
-      existing: toTarget ? row.target : row.source,
-      fromConfig,
-      toConfig: toOption.config,
-      toLabel: toOption.label,
-      losses: getCopyLosses(server, toOption.config),
-    });
-  };
+  }, [leftKey, rightKey, resetErrors]);
 
   if (!scanResult) {
     return (
-      <Page title="Compare & sync">
+      <Page title="Compare & sync" description={DESCRIPTION}>
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader className="w-5 h-5 text-fg-2 animate-spin" />
@@ -86,160 +69,185 @@ export function DiffSync() {
     );
   }
 
-  if (scanResult.agents.length === 0 && scanResult.projectConfigs.length === 0) {
+  if (fileOptions.length === 0) {
     return (
-      <Page title="Compare & sync">
-        <div className="card flex flex-col items-center justify-center py-20">
-          <PackageOpen className="w-12 h-12 mb-4 text-fg-3" />
-          <h3 className="text-sm font-semibold text-fg">No agents found</h3>
-          <p className="mt-1 text-sm text-fg-2">Run a scan to discover agents.</p>
-        </div>
+      <Page title="Compare & sync" description={DESCRIPTION}>
+        <EmptyState icon={PackageOpen} title="No config files found">
+          Once an agent on this machine has a config file, you can compare it here.
+        </EmptyState>
       </Page>
     );
   }
 
-  const bothIdentical =
-    compared.length > 0 &&
-    compared.every((c) => c.source && c.target && serversEqual(c.source, c.target));
-  const count = pendingSync?.names.length ?? 0;
-  const servers = `${count} server${count !== 1 ? 's' : ''}`;
+  const renderComparison = () => {
+    if (!left || !right) {
+      return (
+        <EmptyState icon={ArrowRightLeft} title="Choose two files to compare">
+          You&apos;ll see which MCP servers differ, and can copy them from one file to the other.
+        </EmptyState>
+      );
+    }
 
-  return (
-    <Page
-      title="Compare & sync"
-      description="Diff MCP servers between two config files and copy them across formats"
-    >
-      <div className="flex flex-col gap-6">
-        <FileSelectors
-          fileOptions={fileOptions}
-          sourceFileKey={sourceFileKey}
-          targetFileKey={targetFileKey}
-          onSourceChange={(next) => {
-            setSourceFileKey(next);
-            if (next === targetFileKey) setTargetFileKey('');
-          }}
-          onTargetChange={setTargetFileKey}
-        />
+    const sides = { left, right };
+    const [leftName, rightName] = shortNames(left, right);
+    const names = { left: leftName, right: rightName };
+    const rows = compareServers(left.config.mcpServers, right.config.mcpServers);
+    const { different, onlyLeft, onlyRight, same } = groupCompared(rows);
+    const busy = syncing || copyingServer !== null;
+    const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
-        {!sourceFileKey || !targetFileKey ? (
-          <div className="card flex flex-col items-center justify-center py-20 text-center">
-            <ArrowRightLeft className="w-10 h-10 mb-3 text-fg-3" />
-            <h3 className="text-sm font-semibold text-fg">Choose source and target files</h3>
-            <p className="mt-1 text-sm text-fg-2 max-w-sm">
-              Pick two config files to compare their MCP servers. Global and project configs are
-              listed separately so duplicate files are never merged.
+    const openCopy = (row: ComparedServer, from: Side) => {
+      const to = other(from);
+      const server = row[from];
+      if (!server) return;
+      setPendingCopy({
+        serverName: row.name,
+        server,
+        existing: row[to],
+        fromConfig: sides[from].config,
+        toConfig: sides[to].config,
+        toLabel: names[to],
+        losses: getCopyLosses(server, sides[to].config),
+      });
+    };
+
+    const renderOnlyIn = (side: Side, onlyRows: ComparedServer[]) => (
+      <OnlyInSection
+        rows={onlyRows}
+        side={side}
+        fromName={names[side]}
+        toName={names[other(side)]}
+        to={sides[other(side)]}
+        busy={busy}
+        copyingServer={copyingServer}
+        errors={errors}
+        onCopy={(row) => openCopy(row, side)}
+        onCopyAll={(serverNames) =>
+          setPendingSync({
+            fromConfig: sides[side].config,
+            toConfig: sides[other(side)].config,
+            toLabel: names[other(side)],
+            names: serverNames,
+          })
+        }
+      />
+    );
+
+    const SameChevron = showSame ? ChevronDown : ChevronRight;
+
+    return (
+      <div className="space-y-8">
+        {left.config.parseError || right.config.parseError ? (
+          <div role="alert" className="card p-3 flex items-start gap-2 border-border-strong">
+            <AlertTriangle className="w-4 h-4 text-fg flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-fg">
+              {left.config.parseError ? leftName : rightName}&apos;s file doesn&apos;t parse. Fix it
+              before copying servers.
             </p>
           </div>
         ) : null}
 
-        {sourceOption && targetOption ? (
-          <>
-            <SyncNotices
-              sourceOption={sourceOption}
-              targetOption={targetOption}
-              copyableCount={lossless.length}
-              blockedCount={onlyInSource.length - copyable.length}
-              lossyCount={copyable.length - lossless.length}
-              syncing={syncing}
-              onSyncAll={() =>
-                setPendingSync({
-                  fromConfig: sourceOption.config,
-                  toConfig: targetOption.config,
-                  toLabel: targetOption.label,
-                  names: lossless.map((c) => c.name),
-                })
-              }
-            />
-
-            {bothIdentical ? (
-              <div className="card p-8 flex flex-col items-center justify-center text-center">
-                <Check className="w-8 h-8 mb-3 text-fg" />
-                <p className="text-sm font-semibold text-fg">Configurations are identical</p>
-                <p className="mt-1 text-xs text-fg-2">No sync changes registered.</p>
-              </div>
-            ) : null}
-
-            {compared.length > 0 && !bothIdentical ? (
-              <div className="space-y-2">
-                <div className="grid grid-cols-[1fr_auto_1fr] gap-4 px-4 py-2 text-xs text-fg-2">
-                  <div className="truncate" title={sourceOption.config.absolutePath}>
-                    Source: {sourceOption.label}
-                  </div>
-                  <div className="w-28 text-center">Status</div>
-                  <div className="truncate" title={targetOption.config.absolutePath}>
-                    Target: {targetOption.label}
-                  </div>
-                </div>
-
-                {compared.map((row) => (
-                  <ComparisonRow
-                    key={row.name}
-                    row={row}
-                    sourceOption={sourceOption}
-                    targetOption={targetOption}
-                    isExpanded={expandedDiff === row.name}
-                    isCopying={copyingServer === row.name}
-                    copyError={errors.get(row.name)}
-                    onToggleExpanded={() =>
-                      setExpandedDiff(expandedDiff === row.name ? null : row.name)
-                    }
-                    onCopy={(direction) => openCopy(row, direction)}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            {compared.length === 0 ? (
-              <div className="card flex flex-col items-center justify-center py-16 text-center">
-                <PackageOpen className="w-8 h-8 mb-3 text-fg-3" />
-                <p className="text-sm text-fg-2">No MCP servers to compare</p>
-              </div>
-            ) : null}
-
-            {errors.size > 0 && !syncing ? (
-              <div className="card p-4 border-border-strong">
-                <p className="text-sm font-medium text-fg mb-2">Sync errors</p>
-                <ul className="space-y-1 text-sm text-fg-2">
-                  {[...errors.entries()].map(([name, message]) => (
-                    <li key={name} className="flex items-center gap-2">
-                      <AlertTriangle className="w-3.5 h-3.5 text-fg flex-shrink-0" />
-                      <span className="font-medium text-fg">{name}:</span>
-                      <span>{message}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </>
+        {rows.length === 0 ? (
+          <EmptyState icon={PackageOpen} title="No MCP servers in either file" />
         ) : null}
 
-        {pendingSync ? (
-          <ConfirmModal
-            open
-            title={`Sync ${servers} to ${pendingSync.toLabel}`}
-            description={`This will copy ${count} lossless server${count !== 1 ? 's' : ''} (${pendingSync.names.join(', ')}) from ${displayPath(pendingSync.fromConfig.absolutePath)} to ${displayPath(pendingSync.toConfig.absolutePath)}.`}
-            confirmLabel={`Sync ${servers}`}
-            variant="default"
-            onConfirm={() => {
-              setPendingSync(null);
-              void syncAll(pendingSync);
-            }}
-            onCancel={() => setPendingSync(null)}
-          />
+        {rows.length > 0 && same.length === rows.length ? (
+          <EmptyState icon={Check} title="Both files have the same servers">
+            There is nothing to copy.
+          </EmptyState>
         ) : null}
 
-        {pendingCopy ? (
-          <CopyDialog
-            pendingCopy={pendingCopy}
-            busy={copyingServer !== null}
-            onConfirm={() => {
-              setPendingCopy(null);
-              void copy(pendingCopy);
-            }}
-            onCancel={() => setPendingCopy(null)}
-          />
+        {different.length > 0 ? (
+          <CompareSection title="Different" count={different.length}>
+            {different.map((row) => (
+              <DifferentRow
+                key={`${leftKey}|${rightKey}|${row.name}`}
+                row={row}
+                left={left}
+                right={right}
+                leftName={leftName}
+                rightName={rightName}
+                busy={busy}
+                copying={copyingServer === row.name}
+                error={errors.get(row.name)}
+                onCopy={(from) => openCopy(row, from)}
+              />
+            ))}
+          </CompareSection>
+        ) : null}
+
+        {renderOnlyIn('left', onlyLeft)}
+        {renderOnlyIn('right', onlyRight)}
+
+        {same.length > 0 ? (
+          <CompareSection
+            title="Same in both"
+            count={same.length}
+            action={
+              <button
+                type="button"
+                onClick={() => setShowSame(!showSame)}
+                aria-expanded={showSame}
+                aria-label={`${showSame ? 'Hide' : 'Show'} servers that are the same in both`}
+                className="btn-ghost btn-sm"
+              >
+                <SameChevron className="h-3.5 w-3.5" />
+                {showSame ? 'Hide' : 'Show'}
+              </button>
+            }
+          >
+            {showSame
+              ? same.map((row) => <ServerSummary key={row.name} server={row.left!} />)
+              : null}
+          </CompareSection>
         ) : null}
       </div>
+    );
+  };
+
+  const count = pendingSync?.names.length ?? 0;
+
+  return (
+    <Page title="Compare & sync" description={DESCRIPTION}>
+      <div className="space-y-8">
+        <FileSelectors
+          fileOptions={fileOptions}
+          leftKey={leftKey}
+          rightKey={rightKey}
+          onChange={(nextLeft, nextRight) => {
+            setLeftKey(nextLeft);
+            setRightKey(nextRight);
+          }}
+        />
+        {renderComparison()}
+      </div>
+
+      {pendingSync ? (
+        <ConfirmModal
+          open
+          title={`Copy ${count} servers to ${pendingSync.toLabel}?`}
+          description={`${pendingSync.names.join(', ')} will be added to ${displayPath(pendingSync.toConfig.absolutePath)}. A backup is kept.`}
+          confirmLabel={`Copy ${count} servers`}
+          variant="default"
+          onConfirm={() => {
+            setPendingSync(null);
+            void syncAll(pendingSync);
+          }}
+          onCancel={() => setPendingSync(null)}
+        />
+      ) : null}
+
+      {pendingCopy ? (
+        <CopyDialog
+          pendingCopy={pendingCopy}
+          busy={copyingServer !== null}
+          onConfirm={() => {
+            setPendingCopy(null);
+            void copy(pendingCopy);
+          }}
+          onCancel={() => setPendingCopy(null)}
+        />
+      ) : null}
     </Page>
   );
 }

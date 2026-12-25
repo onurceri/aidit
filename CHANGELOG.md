@@ -37,6 +37,7 @@ The latest published npm release is [0.2.0]. Entries under [Unreleased] describe
 - Structured YAML and TOML edits keep the comments and formatting of everything they did not change. A comment directly above a deleted entry stays in the file.
 - Every page updates live, including added and removed skills, and catches up after the connection was lost. Unsaved edits are kept, and saving over a file that changed in the meantime reports a conflict.
 - Compare & sync takes what each format can hold from the backend, so its warnings about lost fields match what is written.
+- Compare & sync groups servers by what differs, names what is different, copies all in either direction and can swap the two files. Diffs are readable in the dark theme.
 - Dialogs move and trap focus, close with Escape and return focus when they close.
 - JSONC detection covers Cursor and VS Code `mcp.json` files. Comment-only YAML files parse as empty configs.
 - Frontend routes and Monaco load on demand. The built `index.html` has no Monaco preload.

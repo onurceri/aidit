@@ -1,7 +1,5 @@
 import { useMemo } from 'react';
-import { createPatch } from 'diff';
-import { html } from 'diff2html';
-import 'diff2html/bundles/css/diff2html.min.css';
+import { TextDiff } from './TextDiff';
 
 interface DiffViewProps {
   oldJson: Record<string, unknown>;
@@ -48,20 +46,15 @@ export function DiffView({
   newLabel = 'Target',
   maskSecrets = true,
 }: DiffViewProps) {
-  const diffHtml = useMemo(() => {
-    const oldStr = JSON.stringify(normalizeForDisplay(oldJson, null, maskSecrets), null, 2) + '\n';
-    const newStr = JSON.stringify(normalizeForDisplay(newJson, null, maskSecrets), null, 2) + '\n';
-    const patch = createPatch('config', oldStr, newStr, oldLabel, newLabel);
-    return html(patch, {
-      drawFileList: false,
-      matching: 'lines',
-      outputFormat: 'side-by-side',
-    });
-  }, [oldJson, newJson, oldLabel, newLabel, maskSecrets]);
+  const [oldText, newText] = useMemo(
+    () =>
+      [oldJson, newJson].map(
+        (json) => JSON.stringify(normalizeForDisplay(json, null, maskSecrets), null, 2) + '\n',
+      ),
+    [oldJson, newJson, maskSecrets],
+  );
 
   return (
-    <div className="text-xs">
-      <div dangerouslySetInnerHTML={{ __html: diffHtml }} />
-    </div>
+    <TextDiff oldText={oldText} newText={newText} oldLabel={oldLabel} newLabel={newLabel} full />
   );
 }
