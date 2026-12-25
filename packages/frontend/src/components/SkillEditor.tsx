@@ -1,24 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { History, Loader, Save, X } from 'lucide-react';
 import { MonacoEditor } from './MonacoEditor';
-import {
-  X,
-  Save,
-  Loader,
-  History,
-  RotateCcw,
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-} from 'lucide-react';
-import { getAuthToken } from '../api/client';
-import { relativeTime } from '../lib/time';
 import { ConfirmModal } from './ConfirmModal';
-
-export interface SkillSaveOptions {
-  expectedLastModified?: string | null;
-  expectedContentHash?: string | null;
-  force?: boolean;
-}
+import { Dialog } from './skills/Dialog';
+import { BackupsPanel } from './skills/BackupsPanel';
+import { ConflictPanel, type ConflictState } from './skills/ConflictPanel';
+import { restoreSkillBackup, type SkillWriteTokens } from '../lib/skillsApi';
+import { describeSkillError, errorCode, globalWriteMessage, isConflictError } from '../lib/skills';
 
 export interface SkillSaveResult {
   content?: string;
@@ -31,8 +19,8 @@ interface SkillEditorProps {
   initialContent: string;
   onSave: (
     content: string,
-    filename?: string,
-    options?: SkillSaveOptions,
+    filename: string | undefined,
+    tokens: SkillWriteTokens,
   ) => Promise<SkillSaveResult | void>;
   onClose: () => void;
   isNew?: boolean;
@@ -45,86 +33,18 @@ interface SkillEditorProps {
   initialBackupsOpen?: boolean;
   onRestored?: (result: SkillSaveResult) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Real file a write would change. */
+  targetPath: (filename: string) => string;
+  /** Whether every write must be confirmed as a change to a global skill. */
+  global?: boolean;
+  /** The skill disappeared from disk while open. */
+  deletedOnDisk?: boolean;
+  /** Render as a modal dialog. */
+  modal?: boolean;
+  returnFocus?: Element | null;
 }
 
-interface SkillBackup {
-  filename: string;
-  sizeBytes: number;
-  createdAt: string;
-}
-
-interface ConflictCurrent {
-  path?: string;
-  content: string;
-  lastModified?: string | null;
-  contentHash?: string | null;
-}
-
-interface ConflictState {
-  message: string;
-  current: ConflictCurrent;
-}
-
-class SkillApiError extends Error {
-  status: number;
-  current?: ConflictCurrent;
-
-  constructor(status: number, message: string, current?: ConflictCurrent) {
-    super(message);
-    this.name = 'SkillApiError';
-    this.status = status;
-    this.current = current;
-  }
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback;
-}
-
-function isConflictError(
-  err: unknown,
-): err is { status: number; message: string; current: ConflictCurrent } {
-  if (!err || typeof err !== 'object') return false;
-  const candidate = err as { status?: unknown; current?: unknown };
-  if (candidate.status !== 409 || !candidate.current || typeof candidate.current !== 'object') {
-    return false;
-  }
-  return typeof (candidate.current as { content?: unknown }).content === 'string';
-}
-
-async function authFetch(url: string, options?: RequestInit): Promise<Response> {
-  const token = getAuthToken();
-  const headers = new Headers(options?.headers);
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  return fetch(url, { ...options, headers });
-}
-
-async function parseApiError(res: Response): Promise<SkillApiError> {
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  const currentRaw = body.current;
-  let current: ConflictCurrent | undefined;
-  if (currentRaw && typeof currentRaw === 'object') {
-    const cur = currentRaw as Record<string, unknown>;
-    if (typeof cur.content === 'string') {
-      current = {
-        path: typeof cur.path === 'string' ? cur.path : undefined,
-        content: cur.content,
-        lastModified: typeof cur.lastModified === 'string' ? cur.lastModified : null,
-        contentHash: typeof cur.contentHash === 'string' ? cur.contentHash : null,
-      };
-    }
-  }
-  return new SkillApiError(
-    res.status,
-    typeof body.message === 'string' ? body.message : res.statusText || 'Request failed',
-    current,
-  );
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  return `${(bytes / 1024).toFixed(1)} KB`;
-}
+type PendingWrite = { kind: 'save'; force: boolean } | { kind: 'restore'; filename: string };
 
 export function SkillEditor({
   filename: initialFilename,
@@ -140,7 +60,13 @@ export function SkillEditor({
   initialBackupsOpen = false,
   onRestored,
   onDirtyChange,
+  targetPath,
+  global = false,
+  deletedOnDisk = false,
+  modal = false,
+  returnFocus,
 }: SkillEditorProps) {
+  const titleId = useId();
   const [content, setContent] = useState(initialContent);
   const [baselineContent, setBaselineContent] = useState(initialContent);
   const [filename, setFilename] = useState(initialFilename);
@@ -148,25 +74,20 @@ export function SkillEditor({
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [baseLastModified, setBaseLastModified] = useState<string | null | undefined>(
-    expectedLastModified,
-  );
-  const [baseContentHash, setBaseContentHash] = useState<string | null | undefined>(
-    expectedContentHash,
-  );
+  const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
+  /** Set when the server says a write needs confirmation that the list did not. */
+  const [serverRequiresConfirm, setServerRequiresConfirm] = useState(false);
+  const [baseLastModified, setBaseLastModified] = useState(expectedLastModified);
+  const [baseContentHash, setBaseContentHash] = useState(expectedContentHash);
 
   const [showBackups, setShowBackups] = useState(initialBackupsOpen && Boolean(filePath));
-  const [backups, setBackups] = useState<SkillBackup[]>([]);
-  const [backupsLoading, setBackupsLoading] = useState(false);
-  const [backupsError, setBackupsError] = useState<string | null>(null);
-  const [backupPreview, setBackupPreview] = useState<{ filename: string; content: string } | null>(
-    null,
-  );
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [backupsRevision, setBackupsRevision] = useState(0);
 
   const editorTheme = document.documentElement.dataset.theme === 'light' ? 'vs' : 'vs-dark';
-
   const dirty = content !== baselineContent || (isNew && filename !== initialFilename);
+  const needsConfirm = global || serverRequiresConfirm;
 
   useEffect(() => {
     setBaseLastModified(expectedLastModified);
@@ -197,146 +118,125 @@ export function SkillEditor({
     else onClose();
   };
 
-  const loadBackups = useCallback(async () => {
-    if (!filePath) return;
-    setBackupsLoading(true);
-    setBackupsError(null);
-    try {
-      const res = await authFetch(`/api/skills/backups?path=${encodeURIComponent(filePath)}`);
-      if (!res.ok) throw await parseApiError(res);
-      const data = (await res.json()) as { backups?: SkillBackup[] };
-      setBackups(Array.isArray(data.backups) ? data.backups : []);
-    } catch (err) {
-      setBackupsError(errorMessage(err, 'Failed to load backups'));
-    } finally {
-      setBackupsLoading(false);
+  const applyDisk = (result: SkillSaveResult) => {
+    if (typeof result.content === 'string') {
+      setContent(result.content);
+      setBaselineContent(result.content);
     }
-  }, [filePath]);
+    if (typeof result.lastModified === 'string') setBaseLastModified(result.lastModified);
+    if (typeof result.contentHash === 'string') setBaseContentHash(result.contentHash);
+  };
 
-  useEffect(() => {
-    if (showBackups && filePath) loadBackups();
-  }, [showBackups, filePath, loadBackups]);
+  const tokens = (force: boolean, confirmed: boolean): SkillWriteTokens => ({
+    ...(force
+      ? {}
+      : { expectedLastModified: baseLastModified, expectedContentHash: baseContentHash }),
+    ...(confirmed ? { confirmGlobal: true as const } : {}),
+  });
 
-  const performSave = async (force = false) => {
+  /** Turns a failed write into a conflict, a confirmation prompt or a message. */
+  const handleWriteError = (
+    err: unknown,
+    write: PendingWrite,
+    confirmed: boolean,
+    report: (message: string) => void,
+    fallback: string,
+  ) => {
+    if (isConflictError(err)) {
+      setConflict({ message: err.message, current: err.current });
+    } else if (errorCode(err) === 'readonly' && !confirmed) {
+      setServerRequiresConfirm(true);
+      setPendingWrite(write);
+    } else {
+      report(describeSkillError(err, fallback));
+    }
+  };
+
+  const performSave = async (force: boolean, confirmed: boolean) => {
     if (!filename.trim()) {
       setError('Name is required');
+      return;
+    }
+    if (needsConfirm && !confirmed) {
+      setPendingWrite({ kind: 'save', force });
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      const options: SkillSaveOptions = {};
-      if (force) {
-        options.force = true;
-      } else {
-        if (baseLastModified !== undefined) options.expectedLastModified = baseLastModified;
-        if (baseContentHash !== undefined) options.expectedContentHash = baseContentHash;
-      }
-      const result = await onSave(content, isNew ? filename : undefined, options);
-      if (result) {
-        if (typeof result.lastModified === 'string') setBaseLastModified(result.lastModified);
-        if (typeof result.contentHash === 'string') setBaseContentHash(result.contentHash);
-        if (typeof result.content === 'string') {
-          setContent(result.content);
-          setBaselineContent(result.content);
-        } else {
-          setBaselineContent(content);
-        }
-      } else {
-        setBaselineContent(content);
-      }
+      const result = await onSave(content, isNew ? filename : undefined, tokens(force, confirmed));
+      setBaselineContent(content);
+      if (result) applyDisk(result);
       setConflict(null);
     } catch (err) {
-      if (isConflictError(err)) {
-        setConflict({ message: err.message, current: err.current });
-      } else {
-        setError(errorMessage(err, 'Failed to save file'));
-      }
+      handleWriteError(err, { kind: 'save', force }, confirmed, setError, 'Failed to save file');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSave = () => performSave(false);
-
-  const handleUseDisk = () => {
-    if (!conflict) return;
-    setContent(conflict.current.content);
-    setBaselineContent(conflict.current.content);
-    if (conflict.current.lastModified !== undefined) {
-      setBaseLastModified(conflict.current.lastModified);
-    }
-    if (conflict.current.contentHash !== undefined) {
-      setBaseContentHash(conflict.current.contentHash);
-    }
-    setConflict(null);
-    setError(null);
-  };
-
-  const handlePreviewBackup = async (backupFilename: string) => {
+  const performRestore = async (backup: string, confirmed: boolean) => {
     if (!filePath) return;
-    if (backupPreview?.filename === backupFilename) {
-      setBackupPreview(null);
+    if (needsConfirm && !confirmed) {
+      setPendingWrite({ kind: 'restore', filename: backup });
       return;
     }
+    setRestoring(backup);
+    setRestoreError(null);
     try {
-      const res = await authFetch(
-        `/api/skills/backups/content?path=${encodeURIComponent(filePath)}&filename=${encodeURIComponent(backupFilename)}`,
-      );
-      if (!res.ok) throw await parseApiError(res);
-      const data = (await res.json()) as { content?: string };
-      setBackupPreview({ filename: backupFilename, content: data.content ?? '' });
-    } catch (err) {
-      setBackupsError(errorMessage(err, 'Failed to load backup'));
-    }
-  };
-
-  const handleRestore = async (backupFilename: string) => {
-    if (!filePath) return;
-    setRestoring(backupFilename);
-    setBackupsError(null);
-    try {
-      const body: Record<string, unknown> = { path: filePath, filename: backupFilename };
-      if (baseLastModified !== undefined) body.expectedLastModified = baseLastModified;
-      if (baseContentHash !== undefined) body.expectedContentHash = baseContentHash;
-      const res = await authFetch('/api/skills/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw await parseApiError(res);
-      const result = (await res.json()) as SkillSaveResult;
-      if (typeof result.content === 'string') {
-        setContent(result.content);
-        setBaselineContent(result.content);
-      }
-      if (typeof result.lastModified === 'string') setBaseLastModified(result.lastModified);
-      if (typeof result.contentHash === 'string') setBaseContentHash(result.contentHash);
+      const result = await restoreSkillBackup(filePath, backup, tokens(false, confirmed));
+      applyDisk(result);
       setConflict(null);
       setError(null);
       onRestored?.(result);
-      await loadBackups();
+      setBackupsRevision((n) => n + 1);
     } catch (err) {
-      if (isConflictError(err)) {
-        setConflict({ message: err.message, current: err.current });
-      } else {
-        setBackupsError(errorMessage(err, 'Failed to restore backup'));
-      }
+      handleWriteError(
+        err,
+        { kind: 'restore', filename: backup },
+        confirmed,
+        setRestoreError,
+        'Failed to restore backup',
+      );
     } finally {
       setRestoring(null);
     }
   };
 
-  return (
-    <div className="flex flex-col h-full">
+  const confirmWrite = () => {
+    const write = pendingWrite;
+    setPendingWrite(null);
+    if (write?.kind === 'save') void performSave(write.force, true);
+    else if (write) void performRestore(write.filename, true);
+  };
+
+  const handleUseDisk = () => {
+    if (!conflict) return;
+    applyDisk({
+      content: conflict.current.content,
+      lastModified: conflict.current.lastModified ?? undefined,
+      contentHash: conflict.current.contentHash ?? undefined,
+    });
+    setConflict(null);
+    setError(null);
+  };
+
+  const body = (
+    <div className="flex flex-col h-full min-h-0">
       <div className="flex items-center gap-2 pb-3 border-b border-border">
-        <span className="text-sm font-medium text-fg">{isNew ? 'New skill' : 'Editing'}</span>
-        {!isNew ? <span className="text-sm text-fg-2 truncate">{filename}</span> : null}
+        <h2 id={titleId} className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="font-medium text-fg flex-shrink-0">
+            {isNew ? 'New skill' : 'Editing'}
+          </span>
+          {!isNew ? <span className="text-fg-2 truncate">{filename}</span> : null}
+        </h2>
+        {global ? <span className="badge">global</span> : null}
         <div className="ml-auto flex items-center gap-1">
           {filePath && !isNew ? (
             <button
               type="button"
               onClick={() => setShowBackups((open) => !open)}
+              aria-expanded={showBackups}
               className="btn-secondary btn-sm"
               title="Backups and restore"
             >
@@ -347,7 +247,7 @@ export function SkillEditor({
           {!readOnly ? (
             <button
               type="button"
-              onClick={handleSave}
+              onClick={() => performSave(false, false)}
               disabled={saving}
               className="btn-primary btn-sm"
             >
@@ -371,76 +271,29 @@ export function SkillEditor({
         </div>
       </div>
 
-      {showBackups && filePath ? (
-        <div className="mt-3 card p-3 border-border-strong space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-fg">Backups</span>
-            <button
-              type="button"
-              onClick={loadBackups}
-              className="btn-ghost btn-sm"
-              disabled={backupsLoading}
-            >
-              {backupsLoading ? <Loader className="w-3 h-3 animate-spin" /> : 'Refresh'}
-            </button>
-          </div>
-          {backupsError ? <p className="text-xs text-fg-2">{backupsError}</p> : null}
-          {!backupsLoading && backups.length === 0 && !backupsError ? (
-            <p className="text-xs text-fg-3">No backups yet for this file.</p>
-          ) : null}
-          <div className="max-h-48 overflow-y-auto space-y-1">
-            {backups.map((backup) => {
-              const previewOpen = backupPreview?.filename === backup.filename;
-              return (
-                <div key={backup.filename} className="rounded border border-border bg-surface-2">
-                  <div className="flex items-center gap-2 px-2 py-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewBackup(backup.filename)}
-                      className="flex flex-1 items-center gap-1.5 text-left text-xs text-fg-2 hover:text-fg min-w-0"
-                    >
-                      {previewOpen ? (
-                        <ChevronDown className="w-3 h-3 flex-shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-3 h-3 flex-shrink-0" />
-                      )}
-                      <span className="truncate">{relativeTime(backup.createdAt)}</span>
-                      <span className="text-fg-3 flex-shrink-0">
-                        {formatSize(backup.sizeBytes)}
-                      </span>
-                    </button>
-                    {!readOnly ? (
-                      <button
-                        type="button"
-                        onClick={() => handleRestore(backup.filename)}
-                        disabled={restoring !== null}
-                        className="btn-secondary btn-sm"
-                      >
-                        {restoring === backup.filename ? (
-                          <Loader className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <RotateCcw className="w-3 h-3" />
-                        )}
-                        Restore
-                      </button>
-                    ) : null}
-                  </div>
-                  {previewOpen && backupPreview ? (
-                    <pre className="max-h-32 overflow-auto border-t border-border px-2 py-1.5 font-mono text-[11px] text-fg whitespace-pre-wrap">
-                      {backupPreview.content}
-                    </pre>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
+      {deletedOnDisk ? (
+        <div className="mt-2 card p-3 border-border-strong" role="status">
+          <p className="text-xs text-fg">
+            This skill was removed from disk. Your text is still here; saving can recreate it.
+          </p>
         </div>
+      ) : null}
+
+      {showBackups && filePath ? (
+        <BackupsPanel
+          filePath={filePath}
+          readOnly={readOnly}
+          restoring={restoring}
+          restoreError={restoreError}
+          revision={backupsRevision}
+          onRestore={(backup) => void performRestore(backup, false)}
+        />
       ) : null}
 
       {isNew ? (
         <div className="py-3 border-b border-border space-y-1.5">
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-fg-2 flex-shrink-0">Name</label>
+          <label className="flex items-center gap-2">
+            <span className="text-xs text-fg-2 flex-shrink-0">Name</span>
             <input
               type="text"
               value={filename}
@@ -449,50 +302,29 @@ export function SkillEditor({
               className="input flex-1 text-xs"
               autoFocus
             />
-          </div>
+          </label>
           {skillsDir ? (
             <p className="font-mono text-xs text-fg-3 truncate" title={skillsDir}>
-              {skillsDir}/{filename.trim() || 'my-skill'}/SKILL.md
+              {targetPath(filename)}
             </p>
           ) : null}
         </div>
       ) : null}
 
       {error ? (
-        <div className="mt-2 card p-3 border-border-strong">
+        <div className="mt-2 card p-3 border-border-strong" role="alert">
           <p className="text-xs text-fg">{error}</p>
         </div>
       ) : null}
 
       {conflict ? (
-        <div className="mt-2 card p-3 border-border-strong space-y-2">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 text-fg-2 mt-0.5" />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-fg">This file changed on disk</p>
-              <p className="text-xs text-fg-2 mt-0.5">{conflict.message}</p>
-            </div>
-          </div>
-          <pre className="max-h-32 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
-            {conflict.current.content}
-          </pre>
-          <div className="flex items-center gap-1.5 justify-end">
-            <button type="button" onClick={handleUseDisk} className="btn-secondary btn-sm">
-              Load disk version
-            </button>
-            {!readOnly ? (
-              <button
-                type="button"
-                onClick={() => performSave(true)}
-                disabled={saving}
-                className="btn-primary btn-sm"
-              >
-                {saving ? <Loader className="w-3 h-3 animate-spin" /> : null}
-                Overwrite with mine
-              </button>
-            ) : null}
-          </div>
-        </div>
+        <ConflictPanel
+          conflict={conflict}
+          readOnly={readOnly}
+          saving={saving}
+          onUseDisk={handleUseDisk}
+          onOverwrite={() => void performSave(true, false)}
+        />
       ) : null}
 
       <div className="flex-1 min-h-[60vh] mt-3 rounded-md border border-border overflow-hidden">
@@ -532,6 +364,31 @@ export function SkillEditor({
         }}
         onCancel={() => setConfirmClose(false)}
       />
+
+      <ConfirmModal
+        open={pendingWrite !== null}
+        title="Write to a global skill?"
+        description={`${globalWriteMessage(targetPath(filename))}${
+          pendingWrite?.kind === 'restore' && dirty ? ' Your unsaved edits will be replaced.' : ''
+        }`}
+        confirmLabel={pendingWrite?.kind === 'restore' ? 'Restore' : 'Save'}
+        onConfirm={confirmWrite}
+        onCancel={() => setPendingWrite(null)}
+      />
     </div>
+  );
+
+  if (!modal) return body;
+
+  return (
+    <Dialog
+      labelledBy={titleId}
+      onClose={requestClose}
+      suspended={confirmClose || pendingWrite !== null}
+      returnFocus={returnFocus}
+      className="max-w-4xl h-[85vh] p-5"
+    >
+      {body}
+    </Dialog>
   );
 }
