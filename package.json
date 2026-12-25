@@ -60,7 +60,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm --filter @aidit/backend exec vitest run",
+    "test": "pnpm -r run test",
     "format:check": "prettier --check .",
     "prepublishOnly": "pnpm build && pnpm test"
   },
@@ -77,9 +77,15 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "dompurify": "^3.4.18"
+    }
   }
 }

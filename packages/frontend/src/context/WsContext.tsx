@@ -177,12 +177,13 @@ export function WsProvider({ children }: { children: ReactNode }) {
   }, [connect]);
 
   useEffect(() => {
+    const pending = pendingEventsRef.current;
     return () => {
       if (flushTimerRef.current) {
         clearTimeout(flushTimerRef.current);
         flushTimerRef.current = null;
       }
-      pendingEventsRef.current.clear();
+      pending.clear();
     };
   }, []);
 

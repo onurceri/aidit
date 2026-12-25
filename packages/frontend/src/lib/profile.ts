@@ -52,35 +52,61 @@ export type ProfileParseResult = ({ ok: true } & ParsedProfile) | ProfileParseFa
 const SENSITIVE_KEY_RE =
   /(token|secret|passw(or)?d|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|authorization)/i;
 const SENSITIVE_AUTH_RE = /(^|[_\-.])auth($|[_\-.])/i;
-const ENV_REF_ONLY_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$|^\$([A-Z][A-Z0-9_]*)$/;
+/** Query parameter names that carry credentials in URLs but are too generic elsewhere. */
+const SENSITIVE_QUERY_KEY_RE = /^(key|sig|signature|jwt)$/i;
 const ENV_REF_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g;
-const SECRET_VALUE_PATTERNS: RegExp[] = [
-  /^(?:Bearer|Basic)\s+\S+/i,
-  /^(?:sk|pk|rk)-[A-Za-z0-9_-]{10,}/,
-  /^(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{8,}/,
-  /^xox[baprs]-/,
-  /^AKIA[0-9A-Z]{16}$/,
-  /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/,
-  /^-----BEGIN [A-Z ]+PRIVATE KEY-----/,
+/** Every reference syntax we keep, including `${env:VAR}` and `${input:id}`. */
+const ANY_REF_RE = /\$\{(?:(?:env|input):)?[A-Za-z_][A-Za-z0-9_-]*\}|\$[A-Z_][A-Z0-9_]*/g;
+/** Token formats distinctive enough to be recognised anywhere inside a string. */
+const TOKEN_SHAPES: RegExp[] = [
+  /(?<![A-Za-z0-9_-])(?:sk|pk|rk)-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{10,}/,
+  /(?<![A-Za-z0-9_-])(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
+  /(?<![A-Za-z0-9_-])(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{8,}/,
+  /(?<![A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{16,}/,
+  /(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{8,}/,
+  /(?<![A-Za-z0-9_-])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/,
+  /(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}/,
+  /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{4,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
+/** A quoted string, or everything up to the next shell or query delimiter. */
+const INLINE_VALUE = String.raw`("[^"]*"|'[^']*'|[^\s"'&;,]+)`;
+const ASSIGNMENT_RE = new RegExp(String.raw`(?<![\w?&#-])(([A-Za-z_]\w*)=)${INLINE_VALUE}`, 'g');
+const INLINE_FLAG_RE = new RegExp(
+  String.raw`((--[A-Za-z0-9_-]+)(?:\s+|=))(?!-)${INLINE_VALUE}`,
+  'g',
+);
+const URL_IN_TEXT_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'<>]+/g;
 
 function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_RE.test(key) || SENSITIVE_AUTH_RE.test(key);
 }
 
-function looksLikeSecret(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  return SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(trimmed));
+function hasTokenShape(value: string): boolean {
+  return TOKEN_SHAPES.some((pattern) => pattern.test(value));
 }
 
 function containsSecretPattern(value: string): boolean {
-  if (looksLikeSecret(value)) return true;
-  return /(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]{8,}/i.test(value);
+  return (
+    hasTokenShape(value) ||
+    /^\s*(?:Bearer|Basic)\s+\S+/i.test(value) ||
+    /(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]{8,}/i.test(value)
+  );
 }
 
-function isEnvRefOnly(value: string): boolean {
-  return ENV_REF_ONLY_RE.test(value.trim());
+/**
+ * True when nothing literal is left besides references and the harmless syntax
+ * around them, e.g. `Bearer ${TOKEN}` or `session=${SESSION}`.
+ */
+function isReferenceOnly(value: string): boolean {
+  const rest = value.replace(ANY_REF_RE, '');
+  if (rest === value) return false;
+  return !/[A-Za-z0-9]/.test(rest.replace(/\b(?:Bearer|Basic|Token|ApiKey)\b|[A-Za-z_-]+=/gi, ''));
+}
+
+/** A literal that must not be kept when it sits where a secret is expected. */
+function isLiteralSecret(value: string): boolean {
+  return !!value && value !== 'REDACTED' && !isReferenceOnly(value);
 }
 
 function placeholderFor(key: string): string {
@@ -92,125 +118,142 @@ function placeholderFor(key: string): string {
   return `\${${normalized || 'SECRET'}}`;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' '));
+  } catch {
+    // Keep the raw text when percent-encoding is malformed.
+    return value;
+  }
+}
+
+function redactParams(params: string): string {
+  return params
+    .split('&')
+    .map((pair) => {
+      const eq = pair.indexOf('=');
+      const rawValue = pair.slice(eq + 1);
+      const value = safeDecode(rawValue);
+      const key = eq < 0 ? '' : safeDecode(pair.slice(0, eq));
+      const sensitive =
+        eq >= 0 && (isSensitiveKey(key) || SENSITIVE_QUERY_KEY_RE.test(key))
+          ? isLiteralSecret(value)
+          : hasTokenShape(value);
+      return sensitive ? `${pair.slice(0, eq + 1)}REDACTED` : pair;
+    })
+    .join('&');
+}
+
+function keepUserinfo(userinfo: string): boolean {
+  const colon = userinfo.indexOf(':');
+  // `git@host` is the conventional SSH user, not a credential.
+  if (colon < 0) return userinfo === 'git' || isReferenceOnly(userinfo);
+  return isReferenceOnly(userinfo.slice(colon + 1)) && !hasTokenShape(userinfo.slice(0, colon));
+}
+
+/** Edits the URL text in place, so references and formatting survive untouched. */
+function redactUrl(raw: string): string {
+  // The scheme is optional so that `${BASE_URL}/path?token=...` is covered too.
+  const match = /^((?:[A-Za-z][A-Za-z0-9+.-]*:\/\/)?)([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(
+    raw,
+  );
+  if (!match) return raw;
+  const [, scheme, authority, path, query, hash] = match;
+  const at = authority.lastIndexOf('@');
+  // A password containing an unescaped `/`, `?` or `#` cuts the authority short,
+  // leaving something that is not a valid port after the colon.
+  if (at < 0 && /:(?!(?:\d*|\$\{\w+\})$)[^\]]*$/.test(authority) && raw.includes('@')) {
+    return redactUrl(scheme + raw.slice(raw.lastIndexOf('@') + 1));
+  }
+  const userinfo = authority.slice(0, Math.max(at, 0));
+  const host = at < 0 || keepUserinfo(userinfo) ? authority : authority.slice(at + 1);
+  const safePath = path
+    .split('/')
+    .map((segment) => (hasTokenShape(safeDecode(segment)) ? 'REDACTED' : segment))
+    .join('/');
+  const safeQuery = query ? `?${redactParams(query.slice(1))}` : '';
+  const safeHash = hash ? `#${redactParams(hash.slice(1))}` : '';
+  return scheme + host + safePath + safeQuery + safeHash;
+}
+
+/**
+ * Redacts the secrets that can be located precisely inside a longer string:
+ * URL credentials, `KEY=value` assignments, `--flag value` pairs, JSON members
+ * and `Header: value` text.
+ */
+function redactInline(raw: string): string {
+  const replace = (match: string, prefix: string, key: string, value: string) => {
+    const quote = /^["']/.test(value) ? value[0] : '';
+    const literal = quote ? value.slice(1, -1) : value;
+    return isSensitiveKey(key) && isLiteralSecret(literal)
+      ? `${prefix}${quote}${placeholderFor(key)}${quote}`
+      : match;
+  };
+
+  const header = /^(\s*([A-Za-z][A-Za-z0-9-]*):\s*)(?![/\s])([\s\S]+)$/.exec(raw);
+  if (header && isSensitiveKey(header[2])) return replace(raw, header[1], header[2], header[3]);
+
+  return raw
+    .replace(URL_IN_TEXT_RE, redactUrl)
+    .replace(ASSIGNMENT_RE, replace)
+    .replace(INLINE_FLAG_RE, replace)
+    .replace(/("([A-Za-z0-9_-]+)"\s*:\s*")([^"]+)/g, replace);
+}
+
+/** `KEY=value` passed as one argument: everything after `=` is the value. */
+function redactEnvArg(arg: string, allowSpaces: boolean): string {
+  const match = /^([A-Za-z_]\w*)=([\s\S]+)$/.exec(arg);
+  if (!match || !isSensitiveKey(match[1]) || (!allowSpaces && /\s/.test(match[2]))) {
+    return redactArg(arg);
+  }
+  return isLiteralSecret(match[2]) ? `${match[1]}=${placeholderFor(match[1])}` : arg;
+}
+
 function redactStringValue(
   raw: string,
   placeholderSource: string,
 ): { value: string; changed: boolean } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { value: raw, changed: false };
-  if (isEnvRefOnly(trimmed)) return { value: raw, changed: false };
-  const hasRefs = trimmed.includes('${') || /\$[A-Z_]/.test(trimmed);
-  if (hasRefs) {
-    const withoutRefs = trimmed.replace(ENV_REF_RE, '');
-    if (!looksLikeSecret(withoutRefs.trim()) && !containsSecretPattern(withoutRefs.trim())) {
-      return { value: raw, changed: false };
-    }
-  }
-  if (
-    isSensitiveKey(placeholderSource) ||
-    looksLikeSecret(trimmed) ||
-    containsSecretPattern(trimmed)
-  ) {
-    return { value: placeholderFor(placeholderSource), changed: true };
-  }
-  return { value: raw, changed: false };
+  const whole = { value: placeholderFor(placeholderSource), changed: true };
+  const unchanged = { value: raw, changed: false };
+  if (!raw.trim() || isReferenceOnly(raw)) return unchanged;
+  if (isSensitiveKey(placeholderSource)) return whole;
+  const value = redactInline(raw);
+  if (containsSecretPattern(value.replace(ANY_REF_RE, ''))) return whole;
+  return { value, changed: value !== raw };
 }
 
-function redactUrl(raw: string): { value: string; changed: boolean } {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.includes('${')) return { value: raw, changed: false };
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { value: raw, changed: false };
+/** Redacts one argument or command string that no preceding flag has claimed. */
+function redactArg(arg: string): string {
+  const flag = /^(-{1,2}[A-Za-z0-9_-]+)=([\s\S]+)$/.exec(arg.trim());
+  if (flag) {
+    const [, name, value] = flag;
+    if (isSensitiveKey(name)) {
+      return isLiteralSecret(value) ? `${name}=${placeholderFor(name)}` : arg;
+    }
+    const safe = redactEnvArg(value, name === '--env');
+    return safe === value ? arg : `${name}=${safe}`;
   }
-  let changed = false;
-  if (parsed.username || parsed.password) {
-    parsed.username = '';
-    parsed.password = '';
-    changed = true;
-  }
-  let query = '';
-  const hashIndex = parsed.hash ? trimmed.indexOf('#') : -1;
-  const withoutHash = hashIndex >= 0 ? trimmed.slice(0, hashIndex) : trimmed;
-  const questionIndex = withoutHash.indexOf('?');
-  if (questionIndex >= 0) {
-    const rawQuery = withoutHash.slice(questionIndex + 1);
-    const pairs = rawQuery.split('&').map((pair) => {
-      if (!pair) return pair;
-      const eq = pair.indexOf('=');
-      if (eq < 0) return pair;
-      const rawKey = pair.slice(0, eq);
-      const rawValue = pair.slice(eq + 1);
-      let key = rawKey;
-      let value = rawValue;
-      try {
-        key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-        value = decodeURIComponent(rawValue.replace(/\+/g, ' '));
-      } catch {
-        // Keep raw pieces when percent-encoding is malformed.
-      }
-      if (isSensitiveKey(key) && value && !isEnvRefOnly(value)) {
-        changed = true;
-        return `${rawKey}=REDACTED`;
-      }
-      return pair;
-    });
-    query = pairs.join('&');
-  }
-  if (!changed) return { value: raw, changed: false };
-  const base = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
-  return {
-    value: `${base}${query ? `?${query}` : ''}${parsed.hash}`,
-    changed: true,
-  };
+  const value = redactInline(arg);
+  return containsSecretPattern(value.replace(ANY_REF_RE, '')) ? '${REDACTED}' : value;
 }
 
 function redactArgs(args: string[]): { args: string[]; changedIndexes: number[] } {
-  const changedIndexes: number[] = [];
   let pendingSensitiveFlag: string | null = null;
   const out = args.map((arg, index) => {
     const trimmed = arg.trim();
-    const eqMatch = /^(-{1,2}[A-Za-z0-9_-]+)=(.+)$/.exec(trimmed);
-    if (eqMatch && isSensitiveKey(eqMatch[1])) {
-      if (!isEnvRefOnly(eqMatch[2])) {
-        changedIndexes.push(index);
-        return `${eqMatch[1]}=${placeholderFor(eqMatch[1])}`;
-      }
-      return arg;
-    }
     if (/^-{1,2}[A-Za-z0-9_-]+$/.test(trimmed)) {
       pendingSensitiveFlag = isSensitiveKey(trimmed) ? trimmed : null;
       return arg;
     }
-    if (pendingSensitiveFlag) {
-      const flag = pendingSensitiveFlag;
-      pendingSensitiveFlag = null;
-      if (
-        !isEnvRefOnly(trimmed) &&
-        (looksLikeSecret(trimmed) || valueForFlagLooksSensitive(flag, trimmed))
-      ) {
-        changedIndexes.push(index);
-        return placeholderFor(flag);
-      }
-      return arg;
+    const flag = pendingSensitiveFlag;
+    pendingSensitiveFlag = null;
+    // Flags like --token are followed by their value even when it looks opaque.
+    if (flag && !trimmed.startsWith('-')) {
+      return isLiteralSecret(trimmed) ? placeholderFor(flag) : arg;
     }
-    if (looksLikeSecret(trimmed) || containsSecretPattern(trimmed)) {
-      changedIndexes.push(index);
-      return '${REDACTED}';
-    }
-    return arg;
+    return redactEnvArg(arg, args[index - 1] === '-e' || args[index - 1] === '--env');
   });
-  return { args: out, changedIndexes };
-}
-
-function valueForFlagLooksSensitive(flag: string, value: string): boolean {
-  if (isSensitiveKey(flag)) {
-    // Flags like --token are usually followed by a value even when it looks opaque.
-    return value.length > 0 && !value.startsWith('-');
-  }
-  return false;
+  return { args: out, changedIndexes: out.flatMap((arg, i) => (arg === args[i] ? [] : [i])) };
 }
 
 function redactServerFields(input: ProfileServer): {
@@ -220,9 +263,10 @@ function redactServerFields(input: ProfileServer): {
   const redactedFields: string[] = [];
 
   let command = input.command;
-  if (command && looksLikeSecret(command)) {
-    command = '${REDACTED}';
-    redactedFields.push('command');
+  if (command) {
+    const safe = redactArg(command);
+    if (safe !== command) redactedFields.push('command');
+    command = safe;
   }
 
   let args = input.args;
@@ -244,9 +288,12 @@ function redactServerFields(input: ProfileServer): {
 
   let url = input.url;
   if (url) {
-    const result = redactUrl(url);
-    url = result.value;
-    if (result.changed) redactedFields.push('url');
+    const trimmed = url.trim();
+    const safe = redactUrl(trimmed);
+    if (safe !== trimmed) {
+      redactedFields.push('url');
+      url = safe;
+    }
   }
 
   let headers: Record<string, string> | undefined;

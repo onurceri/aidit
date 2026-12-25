@@ -14,6 +14,13 @@ export default defineConfig({
   define: {
     __AIDIT_VERSION__: JSON.stringify(rootPkg.version),
   },
+  resolve: {
+    alias: [
+      // monaco-editor vendors its own (vulnerable) DOMPurify, which the pnpm override cannot
+      // reach. Point it at the installed package instead.
+      { find: /^\.\/dompurify\/dompurify\.js$/, replacement: 'dompurify' },
+    ],
+  },
   build: {
     // Monaco is bundled locally (no CDN) and loaded on demand by MonacoEditor.
     chunkSizeWarningLimit: 4000,

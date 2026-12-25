@@ -11,6 +11,7 @@ import backupsRouter from './routes/backups.js';
 import settingsRouter from './routes/settings.js';
 import diagnosticsRouter from './routes/diagnostics.js';
 import { ensureBackupBaseDir } from './writer/index.js';
+import { apiNotFound, errorHandler } from './errorHandlers.js';
 import { devCors, requestGuard, securityHeaders, tokenGuard } from './security.js';
 
 ensureBackupBaseDir();
@@ -54,6 +55,7 @@ export function createServer(options: ServerOptions = {}): {
   app.use('/api/backups', backupsRouter);
   app.use('/api/settings', settingsRouter);
   app.use('/api/diagnostics', diagnosticsRouter);
+  app.use('/api', apiNotFound);
 
   if (isProduction && options.frontendDistPath) {
     const distPath = options.frontendDistPath;
@@ -76,6 +78,8 @@ export function createServer(options: ServerOptions = {}): {
       });
     }
   }
+
+  app.use(errorHandler);
 
   const httpServer = http.createServer(app);
   return { app, httpServer };
