@@ -131,7 +131,7 @@ export function ConfigFilePicker({
                   checked={checked}
                   disabled={disabled || !addableRow}
                   onChange={() => toggle(config.key)}
-                  className="mt-0.5 h-3.5 w-3.5 accent-[var(--fg)]"
+                  className="mt-0.5 h-3.5 w-3.5 accent-(--fg)"
                 />
                 <FileJson className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-fg-3" />
                 <div className="min-w-0 flex-1">

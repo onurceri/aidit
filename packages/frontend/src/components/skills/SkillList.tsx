@@ -160,12 +160,12 @@ export function SkillList({
                     return (
                       <div
                         key={skill.absolutePath}
-                        className={`list-row !items-start pr-1 ${active ? 'list-row-active' : ''}`}
+                        className={`list-row items-start! pr-1 ${active ? 'list-row-active' : ''}`}
                       >
                         <button
                           type="button"
                           onClick={() => onSelect(skill)}
-                          className="flex-1 min-w-0 text-left !gap-0 flex flex-col"
+                          className="flex-1 min-w-0 text-left gap-0! flex flex-col"
                         >
                           <span
                             className={`w-full truncate text-sm ${active ? 'text-fg font-medium' : 'text-fg'}`}

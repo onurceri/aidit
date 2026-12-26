@@ -119,7 +119,7 @@ export function SourceServerPicker({
                   checked={checked}
                   disabled={disabled}
                   onChange={() => toggle(source.key)}
-                  className="mt-0.5 h-3.5 w-3.5 accent-[var(--fg)]"
+                  className="mt-0.5 h-3.5 w-3.5 accent-(--fg)"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">

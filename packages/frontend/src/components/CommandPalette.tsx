@@ -149,7 +149,7 @@ export function CommandPalette() {
         label="Command Palette"
         className="fixed inset-0 z-50"
       >
-        <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-xs" />
         <div className="relative flex items-start justify-center pt-[20vh] px-4">
           <div className="w-full max-w-lg bg-surface border border-border rounded-md overflow-hidden shadow-md">
             <div className="flex items-center gap-3 border-b border-border px-4 py-3">
@@ -158,7 +158,7 @@ export function CommandPalette() {
                 value={search}
                 onValueChange={setSearch}
                 placeholder="Search actions and agents…"
-                className="flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 outline-none"
+                className="flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 outline-hidden"
                 autoFocus
               />
               <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-3 border border-border text-fg-2">
@@ -172,7 +172,7 @@ export function CommandPalette() {
               {filteredActions.length > 0 && (
                 <Command.Group
                   heading="Actions"
-                  className="pb-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-2 [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider"
+                  className="pb-2 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-fg-2 **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-wider"
                 >
                   {filteredActions.map((action) => (
                     <Command.Item
@@ -191,7 +191,7 @@ export function CommandPalette() {
               {filteredAgents.length > 0 && (
                 <Command.Group
                   heading="Agents"
-                  className="pb-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-2 [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider"
+                  className="pb-2 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-fg-2 **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-wider"
                 >
                   {filteredAgents.map((item) => (
                     <Command.Item

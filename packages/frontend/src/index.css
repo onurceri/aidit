@@ -1,6 +1,48 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --font-sans:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif;
+  --font-mono: JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-hover: var(--hover);
+  --color-accent: var(--fg);
+  --color-accent-fg: var(--accent-fg);
+
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 18px;
+  --text-xl--line-height: 26px;
+  --text-2xl: 22px;
+  --text-2xl--line-height: 30px;
+  --text-3xl: 28px;
+  --text-3xl--line-height: 34px;
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  --default-transition-duration: 120ms;
+}
 
 :root {
   --bg: #ffffff;
@@ -44,87 +86,90 @@
   --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-}
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-body {
-  font-family:
-    'Inter',
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--fg);
-  background: var(--bg);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-}
+  body {
+    font-family:
+      'Inter',
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
 
-* {
-  border-color: var(--border);
-}
+  * {
+    border-color: var(--border);
+  }
 
-::selection {
-  background: var(--fg);
-  color: var(--accent-fg);
-}
+  ::selection {
+    background: var(--fg);
+    color: var(--accent-fg);
+  }
 
-input,
-textarea,
-select,
-button {
-  font-family: inherit;
-  font-size: inherit;
-  color: inherit;
-}
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
 
-button {
-  cursor: pointer;
-}
+  button {
+    cursor: pointer;
+  }
 
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 
-[hidden] {
-  display: none !important;
-}
+  [hidden] {
+    display: none !important;
+  }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 999px;
-  border: 2px solid var(--bg);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--fg-3);
+  /* Scrollbar */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+    border: 2px solid var(--bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--fg-3);
+  }
 }
 
 /* ---------- Components ---------- */
 
 @layer components {
+  .stat,
   .card {
     @apply bg-surface border border-border rounded-md;
   }
@@ -134,28 +179,32 @@ a {
   }
 
   /* Buttons */
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-sm font-medium
       border border-transparent transition-colors
-      focus:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg
+      focus:outline-hidden focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg
       disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
-    @apply btn bg-fg text-accent-fg border-fg hover:opacity-90;
+    @apply bg-fg text-accent-fg border-fg hover:opacity-90;
   }
   .btn-secondary {
-    @apply btn bg-surface text-fg border-border hover:bg-hover;
+    @apply bg-surface text-fg border-border hover:bg-hover;
   }
   .btn-ghost {
-    @apply btn text-fg-2 hover:bg-hover hover:text-fg;
+    @apply text-fg-2 hover:bg-hover hover:text-fg;
   }
   .btn-danger {
-    @apply btn bg-surface text-fg border-border-strong hover:bg-hover;
+    @apply bg-surface text-fg border-border-strong hover:bg-hover;
   }
   .btn-icon {
     @apply inline-flex items-center justify-center w-8 h-8 rounded-md text-fg-2 transition-colors
       hover:bg-hover hover:text-fg
-      focus:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg;
+      focus:outline-hidden focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg;
   }
   .btn-sm {
     @apply h-7 px-2 text-xs;
@@ -168,7 +217,7 @@ a {
     @apply w-full bg-surface text-fg border border-border rounded-md px-2.5 py-1.5 text-sm
       transition-colors
       placeholder:text-fg-3
-      focus:outline-none focus:border-fg
+      focus:outline-hidden focus:border-fg
       disabled:opacity-50;
   }
   .input-sm {
@@ -182,26 +231,30 @@ a {
   }
 
   /* Badges */
+  .badge-strong,
+  .badge-outline,
   .badge {
     @apply inline-flex items-center gap-1 h-5 px-1.5 rounded text-[11px] font-medium
       bg-surface-3 text-fg-2 border border-border;
   }
   .badge-strong {
-    @apply badge bg-fg text-accent-fg border-fg;
+    @apply bg-fg text-accent-fg border-fg;
   }
   .badge-outline {
-    @apply badge bg-transparent;
+    @apply bg-transparent;
   }
 
   /* Status dot */
+  .dot-on,
+  .dot-off,
   .dot {
     @apply inline-block w-1.5 h-1.5 rounded-full bg-fg-3;
   }
   .dot-on {
-    @apply dot bg-fg;
+    @apply bg-fg;
   }
   .dot-off {
-    @apply dot bg-fg-3;
+    @apply bg-fg-3;
   }
 
   /* Typography helpers */
@@ -234,7 +287,7 @@ a {
   .tab {
     @apply relative h-9 px-3 text-sm font-medium text-fg-2 transition-colors
       hover:text-fg
-      focus:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg;
+      focus:outline-hidden focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg;
   }
   .tab-active {
     @apply text-fg;
@@ -305,7 +358,7 @@ a {
     @apply flex items-center justify-between gap-2 px-2.5 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-fg-3;
   }
   .stat {
-    @apply card px-4 py-3;
+    @apply px-4 py-3;
   }
   .stat-value {
     @apply text-2xl font-semibold tracking-tight text-fg tabular-nums;
@@ -321,7 +374,7 @@ a {
       inline-flex items-center gap-1.5;
   }
   .segment-active {
-    @apply bg-surface text-fg shadow-sm;
+    @apply bg-surface text-fg shadow-xs;
   }
   .status-dot {
     @apply inline-block w-1.5 h-1.5 rounded-full flex-shrink-0;
