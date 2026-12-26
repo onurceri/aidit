@@ -59,8 +59,23 @@ export function newSkillPath(dir: string, name: string | undefined): string {
   return `${dir}/${newSkillSlug(name)}/SKILL.md`;
 }
 
+/** The frontmatter line of a name. Quoted where YAML would not read a string. */
+const nameLine = (name: string) =>
+  `name: ${/^[^a-z]|^(true|false|null|yes|no|on|off|y|n)$/i.test(name) ? `"${name}"` : name}`;
+
+/** Follows a new folder name in the template, unless the user already wrote another name there. */
+export function renameSkillTemplate(content: string, from: string, to: string): string {
+  return content
+    .split('\n')
+    .map((line, index) => {
+      if (index === 1 && line === nameLine(from)) return nameLine(to);
+      return line === `# ${from}` ? `# ${to}` : line;
+    })
+    .join('\n');
+}
+
 export function newSkillTemplate(name: string): string {
-  return `---\nname: ${name}\ndescription: What this skill does and when the agent should use it.\n---\n\n# ${name}\n\n## Instructions\n\n`;
+  return `---\n${nameLine(name)}\ndescription: What this skill does and when the agent should use it.\n---\n\n# ${name}\n\n## Instructions\n\n`;
 }
 
 export function groupTitle(group: Pick<SkillsDirResult, 'agentLabel' | 'absolutePath'>): string {

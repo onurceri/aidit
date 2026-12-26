@@ -4,13 +4,16 @@ import {
   printParseErrorCode,
   modify,
   applyEdits,
+  findNodeAtLocation,
+  getNodeValue,
+  parseTree,
   type ParseError,
   type FormattingOptions,
 } from 'jsonc-parser';
 import { load as parseYaml, dump as dumpYaml } from 'js-yaml';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import type { ConfigFormat } from './types.js';
-import { deepEqual } from './textEdit.js';
+import { deepEqual, diffList, lineStart } from './textEdit.js';
 import { editToml } from './tomlEdit.js';
 import { editYaml } from './yamlEdit.js';
 
@@ -158,6 +161,89 @@ export function serializeContent(
   return serializeContentDetailed(original, next, format, changedPaths).text;
 }
 
+type JsonPath = (string | number)[];
+
+/** Changes the value at `path` and leaves the text of its neighbours alone. */
+function editJson(
+  text: string,
+  path: JsonPath,
+  value: unknown,
+  formattingOptions: FormattingOptions,
+): string {
+  const root = parseTree(text, [], { allowTrailingComma: true });
+  const replace = (at: JsonPath, next: unknown, source = text) =>
+    applyEdits(source, modify(source, at, next, { formattingOptions }));
+  const node = root && findNodeAtLocation(root, path);
+  const parent = root && findNodeAtLocation(root, path.slice(0, -1));
+
+  if (node?.type === 'array' && Array.isArray(value)) {
+    const before = getNodeValue(node) as unknown[];
+    const { modified, removed, inserted } = diffList(before, value);
+    if (value.length === 0 || inserted.some(({ at }) => at !== before.length)) {
+      return replace(path, value);
+    }
+    let out = text;
+    for (const [i, j] of modified) out = replace([...path, i], value[j], out);
+    for (const i of [...removed].reverse()) {
+      out = editJson(out, [...path, i], undefined, formattingOptions);
+    }
+    for (const { index } of inserted) out = appendJson(out, path, value[index], formattingOptions);
+    return out;
+  }
+  if (node && value === undefined && (parent?.children?.length ?? 0) > 1) {
+    const [first, second] = parent?.children ?? [];
+    if (first === node || first === node.parent) {
+      return text.slice(0, first.offset) + text.slice(second.offset);
+    }
+    return applyEdits(text, modify(text, path, undefined, {}));
+  }
+  if (node || value === undefined || path.length === 0) return replace(path, value);
+
+  const key = path[path.length - 1];
+  if (!parent) return editJson(text, path.slice(0, -1), { [key]: value }, formattingOptions);
+  if (parent.type !== 'object') return replace(path, value);
+  return appendJson(text, path.slice(0, -1), value, formattingOptions, String(key));
+}
+
+/** Adds the last item of an object (with `key`) or a list, in the layout of the item before it. */
+function appendJson(
+  text: string,
+  path: JsonPath,
+  value: unknown,
+  formattingOptions: FormattingOptions,
+  key?: string,
+): string {
+  const root = parseTree(text, [], { allowTrailingComma: true });
+  const last = root && findNodeAtLocation(root, path)?.children?.at(-1);
+  if (!last) {
+    return applyEdits(text, modify(text, [...path, key ?? 0], value, { formattingOptions }));
+  }
+  const name = key === undefined ? '' : `${JSON.stringify(key)}: `;
+  const end = last.offset + last.length;
+  const indent = text.slice(lineStart(text, last.offset), last.offset);
+  if (indent.trim() !== '') {
+    return `${text.slice(0, end)}, ${name}${JSON.stringify(value)}${text.slice(end)}`;
+  }
+
+  const { insertSpaces, tabSize = 2, eol = '\n' } = formattingOptions;
+  const unit = insertSpaces ? ' '.repeat(tabSize) : '\t';
+  const body = JSON.stringify(value, null, unit).replace(/\n/g, `${eol}${indent}`);
+  // A comment at the end of the line belongs to the item before.
+  const rest = /^([ \t]*,)?[ \t]*(?:\/\/[^\r\n]*|\/\*[^\r\n]*?\*\/[ \t]*)?(?=\r?\n)/.exec(
+    text.slice(end),
+  );
+  const tail = rest?.[0] ?? '';
+  const trailingComma = Boolean(rest?.[1]);
+  return [
+    text.slice(0, end),
+    trailingComma ? '' : ',',
+    tail,
+    `${eol}${indent}${name}${body}`,
+    trailingComma ? ',' : '',
+    text.slice(end + tail.length),
+  ].join('');
+}
+
 function serializeJson(
   original: string,
   next: Record<string, unknown>,
@@ -177,7 +263,7 @@ function serializeJson(
           ? (value as Record<string | number, unknown>)[key]
           : undefined;
     }
-    text = applyEdits(text, modify(text, path, value, { formattingOptions }));
+    text = editJson(text, path, value, formattingOptions);
   }
   return text;
 }

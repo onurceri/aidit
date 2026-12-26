@@ -56,9 +56,12 @@ export function CommandPalette() {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) setSearch('');
+  }, [open]);
+
   const runAction = useCallback((fn: () => void) => {
     setOpen(false);
-    setSearch('');
     fn();
   }, []);
 

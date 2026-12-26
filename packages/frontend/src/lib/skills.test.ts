@@ -10,6 +10,8 @@ import {
   isConflictError,
   needsGlobalConfirm,
   newSkillPath,
+  newSkillTemplate,
+  renameSkillTemplate,
   realPathFor,
   shouldReloadOnScan,
   skipReasonText,
@@ -155,5 +157,21 @@ describe('formatSize', () => {
     expect(formatSize(10)).toBe('10 B');
     expect(formatSize(2048)).toBe('2.0 KB');
     expect(formatSize(3 * 1024 * 1024)).toBe('3.0 MB');
+  });
+});
+
+describe('renameSkillTemplate', () => {
+  it('follows the folder name while it is typed', () => {
+    let content = `${newSkillTemplate('my-skill')}my-skill is used here`;
+    content = renameSkillTemplate(content, 'my-skill', '2');
+    expect(content).toContain('name: "2"\n');
+    content = renameSkillTemplate(content, '2', '2fa-setup');
+    content = renameSkillTemplate(content, '2fa-setup', 'setup');
+    expect(content).toBe(`${newSkillTemplate('setup')}my-skill is used here`);
+  });
+
+  it('keeps a name the user wrote in the file', () => {
+    const content = newSkillTemplate('chosen');
+    expect(renameSkillTemplate(content, 'my-skill', 'other')).toBe(content);
   });
 });

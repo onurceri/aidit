@@ -417,11 +417,16 @@ class Editor {
   result(eol: string): string {
     const edits: TextEdit[] = [...this.values];
 
-    // Adjacent removed statements take the comments between them along.
+    // Adjacent removed statements take the comments between them along. New text ends the
+    // range: it goes between a table's old keys and its removed subtables.
     let range: [number, number] | null = null;
     for (const statement of [...this.statements, null]) {
       if (statement && this.removed.has(statement)) {
         range = [range ? range[0] : statement.start, statement.end];
+        if (this.lines.has(statement.end)) {
+          edits.push({ start: range[0], end: range[1], text: '' });
+          range = null;
+        }
       } else if (range) {
         edits.push(deletionRange(this.text, range[0], range[1]));
         range = null;

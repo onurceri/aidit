@@ -37,6 +37,12 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ### Fixed
 
+- Changing a TOML server between local and remote no longer removes the comments of the whole file when its `env` or header table goes away too.
+- Adding or deleting a server in a JSON config no longer reformats the entries next to it.
+- Switching a server from a command to a URL removes the command's old `args`.
+- An empty list such as `"mcpServers": []` is rejected for tools that need an object, instead of being filled as a list.
+- The template of a new skill takes the name typed for its folder.
+- The command palette opens with an empty search.
 - Previews and the compare page also cover keys inside arguments, URLs and ordinary fields.
 - On Linux, config files and skills folders that are created while aidit runs now show up on their own, also when their parent folder is new.
 - Restoring a config from a backup or the history is refused if the file changed since it was loaded.

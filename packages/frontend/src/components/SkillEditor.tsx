@@ -11,6 +11,8 @@ import {
   errorCode,
   globalWriteMessage,
   isConflictError,
+  newSkillSlug,
+  renameSkillTemplate,
   sanitizeSlugInput,
 } from '../lib/skills';
 
@@ -316,7 +318,14 @@ export function SkillEditor({
             <input
               type="text"
               value={filename}
-              onChange={(e) => setFilename(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setFilename(next);
+                if (noun !== 'skill') return;
+                setContent((prev) =>
+                  renameSkillTemplate(prev, newSkillSlug(filename), newSkillSlug(next)),
+                );
+              }}
               placeholder="my-skill"
               className="input flex-1 text-xs"
               autoFocus

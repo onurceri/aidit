@@ -147,6 +147,12 @@ function optionalStringArray(next: string[] | undefined, existing: unknown): str
   return existing.filter((value): value is string => typeof value === 'string');
 }
 
+/** Like {@link optionalStringArray}, but arguments of a command go away with the command. */
+function remoteArgs(server: NormalizedServer, existing: Raw | undefined): string[] | undefined {
+  const wasLocal = existing && ('command' in existing || 'cmd' in existing);
+  return optionalStringArray(server.args, wasLocal ? undefined : existing?.args);
+}
+
 /** `command` may be a string or an argv array (`["npx", "-y", "pkg"]`). */
 function splitCommand(raw: Raw, argsKey = 'args'): { command?: string; args: string[] } {
   const explicitArgs = strArray(raw[argsKey]);
@@ -188,6 +194,9 @@ function merge(existing: Raw | undefined, managedKeys: string[], managed: Raw): 
 function isRecord(value: unknown): value is Raw {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
+
+const isEmptyList = (value: unknown): boolean => Array.isArray(value) && value.length === 0;
+const isFilledList = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
 function everyEntry(collection: unknown, predicate: (entry: Raw) => boolean): boolean {
   if (!isRecord(collection)) return false;
@@ -282,7 +291,7 @@ const mcpServers: Dialect = {
     return merge(existing, managedKeys, {
       type: urlKey === 'url' ? server.transport : undefined,
       [urlKey]: server.url,
-      args: optionalStringArray(server.args, existing?.args),
+      args: remoteArgs(server, existing),
       headers: optionalRecord(server.headers, existing?.headers),
       env: optionalRecord(server.env, existing?.env),
     });
@@ -341,7 +350,7 @@ const vscode: Dialect = {
       : merge(existing, managedKeys, {
           type: server.transport,
           url: server.url,
-          args: optionalStringArray(server.args, existing?.args),
+          args: remoteArgs(server, existing),
           env: optionalRecord(server.env, existing?.env),
           headers: optionalRecord(server.headers, existing?.headers),
         });
@@ -549,7 +558,7 @@ const zed: Dialect = {
         })
       : merge(existing, managedKeys, {
           url: server.url,
-          args: optionalStringArray(server.args, existing?.args),
+          args: remoteArgs(server, existing),
           env: optionalRecord(server.env, existing?.env),
           headers: optionalRecord(server.headers, existing?.headers),
         });
@@ -611,7 +620,7 @@ const goose: Dialect = {
           ...base,
           type: server.transport === 'sse' ? 'sse' : 'streamable_http',
           uri: server.url,
-          args: optionalStringArray(server.args, existing?.args),
+          args: remoteArgs(server, existing),
           envs: optionalRecord(server.env, existing?.envs),
           headers: optionalRecord(server.headers, existing?.headers),
         });
@@ -667,7 +676,7 @@ const continueDev: Dialect = {
           name: server.name,
           type: server.transport === 'sse' ? 'sse' : 'streamable-http',
           url: server.url,
-          args: optionalStringArray(server.args, existing?.args),
+          args: remoteArgs(server, existing),
           env: optionalRecord(server.env, existing?.env),
           requestOptions,
         });
@@ -948,10 +957,10 @@ export function resolveDialect(
     const path = findPresent(obj, dialect);
     if (path) return { dialect, path, present: true };
     // `mcpServers` written as a list means Continue, even if the agent says otherwise.
-    if (preferred === 'mcp-servers' && Array.isArray(obj.mcpServers)) {
+    if (preferred === 'mcp-servers' && isFilledList(obj.mcpServers)) {
       return { dialect: continueDev, path: ['mcpServers'], present: true };
     }
-    if (preferred === 'codex' && Array.isArray(obj.mcp_servers)) {
+    if (preferred === 'codex' && isFilledList(obj.mcp_servers)) {
       return { dialect: vibe, path: ['mcp_servers'], present: true };
     }
   }
@@ -961,6 +970,10 @@ export function resolveDialect(
     if (!path) continue;
     const collection = getCollection(obj, path);
     if (dialect.matches && !dialect.matches(collection)) continue;
+    // An empty list says nothing about the layout, so the agent's own shape decides.
+    if (preferred && DIALECTS[preferred].shape !== dialect.shape && isEmptyList(collection)) {
+      continue;
+    }
     return { dialect, path, present: true };
   }
 
