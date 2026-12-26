@@ -52,6 +52,11 @@ export type ProfileParseResult = ({ ok: true } & ParsedProfile) | ProfileParseFa
 const SENSITIVE_KEY_RE =
   /(token|secret|passw(or)?d|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|authorization)/i;
 const SENSITIVE_AUTH_RE = /(^|[_\-.])auth($|[_\-.])/i;
+/**
+ * Names such as OPENAI_KEY, GITHUB_PAT, BEARER or X-Session-Id. Matched as whole
+ * words so PATH or MONKEY stay, and KEY_PATH and friends name a file, not a secret.
+ */
+const SENSITIVE_WORD_RE = /(^|[_\-.])(key|pat|bearer|session)($|[_\-.](?!(path|file|dir)$))/i;
 /** Query parameter names that carry credentials in URLs but are too generic elsewhere. */
 const SENSITIVE_QUERY_KEY_RE = /^(key|sig|signature|jwt)$/i;
 const ENV_REF_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g;
@@ -79,7 +84,7 @@ const INLINE_FLAG_RE = new RegExp(
 const URL_IN_TEXT_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'<>]+/g;
 
 function isSensitiveKey(key: string): boolean {
-  return SENSITIVE_KEY_RE.test(key) || SENSITIVE_AUTH_RE.test(key);
+  return SENSITIVE_KEY_RE.test(key) || SENSITIVE_AUTH_RE.test(key) || SENSITIVE_WORD_RE.test(key);
 }
 
 function hasTokenShape(value: string): boolean {

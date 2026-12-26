@@ -114,6 +114,9 @@ beforeAll(async () => {
     enabled: true,
   });
 
+  // Project scope only counts inside the workspace.
+  setSetting('active_project_dir', root);
+
   ({ httpServer: server } = createServer());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = (server.address() as AddressInfo).port;
@@ -127,6 +130,35 @@ afterAll(() => {
 beforeEach(() => {
   rmSync(join(DATA_DIR, 'backups', 'skills'), { recursive: true, force: true });
   setSetting('backup_retention', 10);
+});
+
+describe('project scope outside the workspace', () => {
+  it('needs confirmation even though the entry says it is a project folder', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'aidit-elsewhere-'));
+    upsertEntry({
+      id: 'test-imported-skills',
+      label: 'Imported skills',
+      path: elsewhere,
+      type: 'skills-dir',
+      agent: 'test',
+      scope: 'project',
+      source: 'user',
+      enabled: true,
+    });
+    const path = join(elsewhere, 'sneaky', 'SKILL.md');
+
+    const refused = await api('POST', '/api/skills/file', { path, content: 'x\n' });
+    expect(refused.status).toBe(403);
+    expect(existsSync(path)).toBe(false);
+
+    const confirmed = await api('POST', '/api/skills/file', {
+      path,
+      content: 'x\n',
+      confirmGlobal: true,
+    });
+    expect(confirmed.status).toBe(200);
+    rmSync(elsewhere, { recursive: true, force: true });
+  });
 });
 
 describe('skills destinations', () => {

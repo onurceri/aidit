@@ -18,6 +18,13 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 - The raw editor and the history view no longer underline comments and trailing commas in JSONC files as errors.
 - Opening a second editor no longer fills the browser console with Monaco `UNKNOWN service` errors.
+- Adding a server under a name that is already used is refused instead of silently replacing that server.
+- Saving while aidit is not running says that it can't be reached.
+- Settings say when a port or backup retention value is out of range and was not saved.
+- The new skill form says which folder name a skill will get when the typed name can't be used.
+- Importing a paths file shows the paths it adds and asks before importing them.
+- Writing a skill outside the workspace asks for confirmation even if its path is marked as project-scoped.
+- Exported profiles redact values named like `OPENAI_KEY`, `GITHUB_PAT`, `BEARER` or a session id.
 
 ## [0.3.0] - 2026-12-25
 

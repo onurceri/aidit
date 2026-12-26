@@ -172,7 +172,7 @@ Missing an agent? [Open an issue](https://github.com/onurceri/aidit/issues/new?t
 These files decide **which commands your agents run**, so aidit is careful with them.
 
 - **It stays on your machine.** The server listens on `127.0.0.1` only. There is no telemetry, and aidit makes no outbound requests.
-- **Websites can't reach it.** Requests from a foreign host or origin are refused. `aidit start --token` adds a token on top.
+- **Websites can't reach it.** Requests from a foreign host or origin are refused. `aidit start --token` adds a token on top; use it on a shared computer, where other accounts can otherwise reach the port.
 - **Writes are checked.** Content is validated, backed up and replaced atomically. If the file changed since you opened it, aidit stops instead of overwriting it.
 - **Global skills ask first.** They affect every project, so each write shows the exact file and waits for your confirmation.
 

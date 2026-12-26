@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 import { canonicalizePath } from '../canonicalPath.js';
+import { getWorkspaceDir } from '../workspace.js';
 import type { ResolvedPathEntry } from '../registry/pathRegistry.js';
 import { hasSymlinkComponent } from './skillsWriter.js';
 
@@ -27,7 +28,8 @@ export function entryBase(entry: ResolvedPathEntry): string {
  * lexically inside one of them and its symlink-resolved target is inside any of
  * them, so links between skills directories work and links out of them do not.
  */
-export function createSkillAccess(entries: ResolvedPathEntry[]) {
+export function createSkillAccess(entries: ResolvedPathEntry[], workspaceDir?: string) {
+  const workspace = canonicalizePath(workspaceDir || getWorkspaceDir());
   const dirs = entries
     .filter((entry) => entry.type === 'skills-dir')
     .map((entry) => ({
@@ -36,10 +38,15 @@ export function createSkillAccess(entries: ResolvedPathEntry[]) {
       realBase: canonicalizePath(entryBase(entry)),
     }));
 
-  /** Global if either the path's own entry or the place it really lives is global. */
+  /**
+   * Global if the path's own entry or the place it really lives is global. An entry's
+   * scope is only a label (an imported one can claim anything), so a project path
+   * also has to be inside the workspace.
+   */
   function requiresGlobalConfirm(entry: ResolvedPathEntry, path: string): boolean {
     if (entry.scope !== 'project') return true;
     const realPath = canonicalizePath(path);
+    if (!isInside(realPath, workspace)) return true;
     return dirs.some((dir) => dir.entry.scope !== 'project' && isInside(realPath, dir.realBase));
   }
 

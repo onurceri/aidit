@@ -212,7 +212,7 @@ export interface ServerInput {
 }
 
 export type ServerOperation =
-  | { op: 'upsert'; server: ServerInput; originalName?: string; trigger?: 'sync' }
+  | { op: 'upsert'; server: ServerInput; originalName?: string; create?: boolean; trigger?: 'sync' }
   | { op: 'delete'; name: string }
   | { op: 'toggle'; name: string; enabled: boolean };
 
@@ -319,24 +319,11 @@ export async function exportPaths(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export function importPaths(file: File): Promise<ImportResult> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const json = JSON.parse(reader.result as string);
-        const result = await request<ImportResult>('/api/paths/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(json),
-        });
-        resolve(result);
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error('Failed to read file'));
-    reader.readAsText(file);
+export function importPaths(data: unknown): Promise<ImportResult> {
+  return request<ImportResult>('/api/paths/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
   });
 }
 

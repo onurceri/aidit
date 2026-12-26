@@ -632,10 +632,10 @@ export function McpServerForm({
 
       {apiErrors && apiErrors.length > 0 ? (
         <div className="mt-4 p-3 rounded-md border border-border-strong bg-surface-2">
-          <p className="text-xs font-medium text-fg mb-1">Server returned errors</p>
+          <p className="text-xs font-medium text-fg mb-1">Couldn&apos;t save</p>
           {apiErrors.map((err, i) => (
             <p key={i} className="text-xs text-fg-2">
-              {err.field}: {err.message}
+              {err.field === 'root' ? err.message : `${err.field}: ${err.message}`}
             </p>
           ))}
         </div>

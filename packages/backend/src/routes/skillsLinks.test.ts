@@ -24,6 +24,7 @@ const { DATA_DIR } = await import('../dataDir.js');
 const { safeWriteSkillFile } = await import('../writer/skillsWriter.js');
 const { executeFolderCopy, planFolderCopy } = await import('../writer/skillFolderCopy.js');
 const { createSkillAccess } = await import('../writer/skillAccess.js');
+const { setSetting } = await import('../db/settings.js');
 const { getEnabledPaths } = await import('../registry/pathRegistry.js');
 
 let server: http.Server;
@@ -84,6 +85,8 @@ beforeAll(async () => {
       enabled: true,
     });
   }
+
+  setSetting('active_project_dir', root);
 
   ({ httpServer: server } = createServer());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

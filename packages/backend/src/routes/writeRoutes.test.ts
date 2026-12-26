@@ -118,6 +118,31 @@ describe('write config routes', () => {
     expect(final.raw).toContain('"extra"');
   });
 
+  it('refuses to create a server over an existing one, but still replaces on request', async () => {
+    const url = `${base()}/api/config/${entryId}/servers?cwd=${encodeURIComponent(projA)}`;
+    const upsert = (command: string, create?: boolean) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          op: 'upsert',
+          server: { name: 'taken', transport: 'stdio', command, enabled: true },
+          create,
+        }),
+      });
+    const file = () => readFileSync(join(projA, '.mcp.json'), 'utf-8');
+
+    expect((await upsert('first', true)).status).toBe(200);
+    const duplicate = await upsert('second', true);
+    expect(duplicate.status).toBe(409);
+    expect(((await duplicate.json()) as { message: string }).message).toContain('already exists');
+    expect(file()).toContain('"first"');
+
+    // Compare copy and bulk apply overwrite on purpose.
+    expect((await upsert('third')).status).toBe(200);
+    expect(file()).toContain('"third"');
+  });
+
   it('lists backups and history only for the requested project target', async () => {
     // Create a write in project B too, so both targets have scoped backups/history.
     safeWrite(entryId, configWith('project-b-edit'), 'user_json', projB);

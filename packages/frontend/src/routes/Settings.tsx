@@ -322,9 +322,15 @@ export function Settings() {
                 step={1}
                 className="input max-w-xs"
               />
-              <p className="helper">
-                Used when starting aidit without --port; the --port flag overrides this value.
-              </p>
+              {apiPort >= 1 && apiPort <= 65535 ? (
+                <p className="helper">
+                  Used when starting aidit without --port; the --port flag overrides this value.
+                </p>
+              ) : (
+                <p className="helper" role="alert">
+                  Not saved. Enter a port from 1 to 65535.
+                </p>
+              )}
             </div>
 
             <div>
@@ -448,7 +454,13 @@ export function Settings() {
                   step={1}
                   className="input"
                 />
-                <p className="helper">Number of backups to keep per config file.</p>
+                {backupRetention >= 1 && backupRetention <= 1000 ? (
+                  <p className="helper">Number of backups to keep per config file.</p>
+                ) : (
+                  <p className="helper" role="alert">
+                    Not saved. Enter a number from 1 to 1000.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="label">Backup directory</label>

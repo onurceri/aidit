@@ -217,6 +217,7 @@ router.post('/:pathEntryId/servers', (req, res) => {
         op: 'upsert',
         server,
         originalName: typeof body.originalName === 'string' ? body.originalName : undefined,
+        create: body.create === true,
       };
     }
   } else if (body.op === 'delete' && typeof body.name === 'string') {

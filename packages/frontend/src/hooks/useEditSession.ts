@@ -91,14 +91,20 @@ export function useEditSession(scanResult: ScanResult | null, refresh: () => Pro
     setApiErrors(null);
     try {
       const originalName = session.server?.name;
-      await applyChange({ op: 'upsert', server, originalName }, session.config);
+      const create = !session.server;
+      await applyChange({ op: 'upsert', server, originalName, create }, session.config);
       close();
       await refresh();
     } catch (err) {
       // A conflict shows as the banner instead.
       if (isConflictError(err)) return;
       if (err instanceof ApiError && err.errors) setApiErrors(err.errors);
-      else if (err instanceof Error) setApiErrors([{ field: 'root', message: err.message }]);
+      else if (err instanceof Error) {
+        // fetch rejects with a TypeError when nothing answers.
+        const message =
+          err instanceof TypeError ? "Can't reach aidit. Is it still running?" : err.message;
+        setApiErrors([{ field: 'root', message }]);
+      }
     } finally {
       setSaving(false);
     }

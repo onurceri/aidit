@@ -15,6 +15,7 @@ import { PathTable, type PathStatus } from '../components/PathTable';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { Page } from '../components/Layout';
 import { useToast } from '../context/ToastContext';
+import { incomingPaths, type IncomingPath } from '../lib/pathImport';
 import {
   fetchPaths,
   putPaths,
@@ -77,6 +78,10 @@ export function PathRegistry() {
     errors: string[];
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pendingImport, setPendingImport] = useState<{
+    data: unknown;
+    added: IncomingPath[];
+  } | null>(null);
 
   const loadedRef = useRef(false);
 
@@ -233,16 +238,14 @@ export function PathRegistry() {
   }, [addToast]);
 
   const handleImport = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
+    async (data: unknown) => {
+      setPendingImport(null);
       setImporting(true);
       setImportResult(null);
       setError(null);
 
       try {
-        const result = await importPaths(file);
+        const result = await importPaths(data);
         setImportResult(result);
         setEntries(result.registry.entries);
         await checkStatuses(result.registry.entries);
@@ -252,11 +255,28 @@ export function PathRegistry() {
         addToast('error', err instanceof Error ? err.message : 'Import failed');
       } finally {
         setImporting(false);
-        if (fileInputRef.current) fileInputRef.current.value = '';
       }
     },
     [checkStatuses, addToast],
   );
+
+  /** Reads the file and shows what it would add; nothing is sent until confirmed. */
+  const chooseImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    setImportResult(null);
+    setError(null);
+    try {
+      const data: unknown = JSON.parse(await file.text());
+      const added = incomingPaths(data, new Set(entries.map((entry) => entry.id)));
+      setPendingImport({ data, added });
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Could not read the file');
+    } finally {
+      input.value = '';
+    }
+  };
 
   const builtinCount = entries.filter((e) => e.source === 'builtin').length;
   const enabledCount = entries.filter((e) => e.enabled).length;
@@ -298,7 +318,7 @@ export function PathRegistry() {
               ref={fileInputRef}
               type="file"
               accept=".json"
-              onChange={handleImport}
+              onChange={chooseImport}
               className="hidden"
             />
             <button
@@ -495,6 +515,29 @@ export function PathRegistry() {
           </div>
         ) : null}
 
+        <ConfirmModal
+          open={pendingImport !== null}
+          title="Import paths"
+          description={
+            pendingImport?.added.length
+              ? 'aidit will be able to read and edit these files and folders. Import only a list you trust.'
+              : 'This file adds no new paths.'
+          }
+          confirmLabel="Import"
+          variant="default"
+          onConfirm={() => pendingImport && void handleImport(pendingImport.data)}
+          onCancel={() => setPendingImport(null)}
+        >
+          {pendingImport?.added.length ? (
+            <ul className="mt-3 max-h-60 overflow-auto space-y-1 font-mono text-xs text-fg-2">
+              {pendingImport.added.map((entry) => (
+                <li key={entry.id} className="break-all">
+                  {entry.path} <span className="text-fg-3">({entry.type})</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </ConfirmModal>
         <ConfirmModal
           open={deleteTarget !== null}
           title="Delete path entry"
