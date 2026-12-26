@@ -11,7 +11,6 @@ import {
   Lock,
   Puzzle,
   Cloud,
-  Glasses,
   Brain,
   Sparkles,
   Gem,
@@ -37,6 +36,7 @@ import {
   PawPrint,
   type LucideIcon,
 } from 'lucide-react';
+import { Github } from './githubIcon';
 
 /** Icon per agent id (ids come from packages/backend/src/registry/agents.ts). */
 export const AGENT_ICON_MAP: Record<string, LucideIcon> = {
@@ -45,7 +45,7 @@ export const AGENT_ICON_MAP: Record<string, LucideIcon> = {
   codex: Hexagon,
   antigravity: Orbit,
   'gemini-cli': Gem,
-  'github-copilot-cli': Glasses,
+  'github-copilot-cli': Github,
   'vscode-copilot': Code,
   cursor: MousePointer,
   windsurf: Wind,

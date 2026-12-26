@@ -12,7 +12,6 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 ### Changed
 
 - The dashboard now needs a browser from 2023 or later: Chrome 111, Safari 16.4 or Firefox 128.
-- GitHub Copilot CLI has a new icon.
 - Upgraded to React 19, Tailwind CSS 4, Vite 8, Express 5, react-markdown 10 and lucide-react 1.
 
 ## [0.3.0] - 2026-12-25
