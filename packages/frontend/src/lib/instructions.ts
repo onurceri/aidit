@@ -1,3 +1,5 @@
+import { instructionsApi } from './textApi';
+import type { CopyOption } from '../components/text/CopyTextDialog';
 import type {
   InstructionFile,
   InstructionLocation,
@@ -73,4 +75,73 @@ export function limitText(limit: InstructionScanLimit): string {
     case 'files':
       return 'Only the first 500 files are shown.';
   }
+}
+
+/** What may not carry over when instruction text moves to another file. */
+export function instructionCopyNotes(
+  text: string,
+  from: InstructionLocation,
+  to: InstructionLocation,
+): string[] {
+  const notes = to.readers.map((reader) => `${reader.label}: ${reader.note}`);
+  const imports = [...text.matchAll(/(?:^|\s)@([\w~./-]*[/.][\w./-]+)/g)].map((match) => match[1]);
+  if (imports.length > 0) {
+    notes.push(
+      `The text imports files with @ (${[...new Set(imports)].slice(0, 5).join(', ')}). That is Claude Code syntax: another tool may read it as plain text, and relative paths start from the new folder.`,
+    );
+  }
+  if (from.fileName !== to.fileName) {
+    notes.push('The text is copied as it is. aidit does not translate rules meant for one tool.');
+  }
+  return notes;
+}
+
+/** Every place `source` could be copied to, including the ones that are not possible. */
+export function instructionCopyOptions(
+  source: InstructionFile,
+  text: string,
+  files: InstructionFile[],
+  available: InstructionLocation[],
+): CopyOption[] {
+  const option = (
+    location: InstructionLocation,
+    group: string,
+    global: boolean,
+    blocked?: string,
+  ): CopyOption => ({
+    id: location.id,
+    label:
+      location.scope === 'global'
+        ? `${location.readers[0].label}: ${location.fileName}`
+        : locationLabel(location),
+    group,
+    path: location.absolutePath,
+    api: instructionsApi,
+    global,
+    text: blocked ? null : text,
+    kind: 'Direct copy of the text',
+    blocked,
+    notes: instructionCopyNotes(text, source.locations[0], location),
+  });
+
+  const existing = files.flatMap((file) =>
+    file.locations.map((location) =>
+      option(
+        location,
+        location.scope === 'global' ? 'Existing global files' : 'Existing project files',
+        file.requiresGlobalConfirm,
+        file.id === source.id
+          ? 'It is the same file on disk.'
+          : (statusText(file.status) ?? undefined),
+      ),
+    ),
+  );
+  const created = available.map((location) =>
+    option(
+      location,
+      location.scope === 'global' ? 'New global files' : 'New project files',
+      location.scope === 'global',
+    ),
+  );
+  return [...existing, ...created];
 }

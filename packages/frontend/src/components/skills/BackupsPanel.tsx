@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader, RotateCcw } from 'lucide-react';
-import { getSkillBackup, listSkillBackups, type SkillBackup } from '../../lib/skillsApi';
+import type { BackupsApi, SkillBackup } from '../../lib/skillsApi';
 import { describeSkillError, formatSize } from '../../lib/skills';
 import { relativeTime } from '../../lib/time';
 
 interface BackupsPanelProps {
+  api: BackupsApi;
   filePath: string;
   readOnly: boolean;
   restoring: string | null;
@@ -15,6 +16,7 @@ interface BackupsPanelProps {
 }
 
 export function BackupsPanel({
+  api,
   filePath,
   readOnly,
   restoring,
@@ -31,13 +33,13 @@ export function BackupsPanel({
     setLoading(true);
     setError(null);
     try {
-      setBackups(await listSkillBackups(filePath));
+      setBackups(await api.listBackups(filePath));
     } catch (err) {
       setError(describeSkillError(err, 'Failed to load backups'));
     } finally {
       setLoading(false);
     }
-  }, [filePath]);
+  }, [api, filePath]);
 
   useEffect(() => {
     void load();
@@ -49,7 +51,7 @@ export function BackupsPanel({
       return;
     }
     try {
-      setPreview({ filename, content: await getSkillBackup(filePath, filename) });
+      setPreview({ filename, content: await api.readBackup(filePath, filename) });
     } catch (err) {
       setError(describeSkillError(err, 'Failed to load backup'));
     }

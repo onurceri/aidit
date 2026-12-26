@@ -89,6 +89,10 @@ Read, edit, create and copy skills in global and project folders, including the 
   </picture>
 </p>
 
+### Compare and edit your agents' instructions
+
+See every `AGENTS.md` and `CLAUDE.md` in the project next to the global ones, with the tools that read each file. Compare two of them, copy the text across after a preview, and restore the old version if you change your mind. [Which files are listed and why](https://github.com/onurceri/aidit/blob/main/docs/instruction-files.md).
+
 ### Check, set up and share from one page
 
 The **Tools** page finds missing commands, empty environment variables and malformed URLs without running anything or touching the network. It also walks you through first-time setup, puts a template or an existing server into many configs at once with a preview, and exports a set of servers as a profile with recognised secrets replaced by placeholders.

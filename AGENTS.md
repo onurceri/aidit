@@ -63,10 +63,11 @@ node packages/backend/dist/index.js     # Direct backend (only auto-starts if AI
 src/
   index.ts                # Entry: initializes registry → creates server → attaches WS → starts watcher → listens
   server.ts               # createServer() returns { app, httpServer } — WS needs the httpServer
-  routes/                 # scan, config, skills, paths, backups, settings, diagnostics
+  routes/                 # scan, config, skills, instructions, undo, paths, backups, settings, diagnostics; textFiles (shared read/write/backup routes for text files named by id)
+  instructions/           # locations (documented places, keep docs/instruction-files.md in step), discover (bounded search, link checks)
   scanner/                # pathResolver, formats (json/jsonc/yaml/toml parse+serialize), dialects (per-agent MCP layouts), tomlEdit/yamlEdit/textEdit (edits that keep comments), mcpExtractor, readConfig, skillsScanner, virtualConfigs, types
-  writer/                 # safeWriter (validate → backup → atomic write), mcpMutations (structured server ops), backupManager, skillsWriter, skillAccess, skillFolderCopy
-  watcher/                # fileWatcher (chokidar), wsServer (WebSocket push, /ws/watch)
+  writer/                 # safeWriter (validate → backup → atomic write), mcpMutations (structured server ops), backupManager, skillsWriter, skillAccess, skillFolderCopy, undoCreate
+  watcher/                # fileWatcher (chokidar), textWatcher (instruction files), wsServer (WebSocket push, /ws/watch)
   validation/             # dialect-aware validator
   db/                     # SQLite tables: db, settings, pathRegistry, scanRuns, discoveredFiles, writeLog
   registry/               # agents (catalog: label, homepage, dialect), builtins (116 paths), pathRegistry (sync on startup)
@@ -76,8 +77,8 @@ src/
 
 ```
 src/
-  main.tsx, App.tsx       # App is the layout shell; routes registered in App.tsx (paths /, /mcp, /skills, /diff, /tools, /settings, /settings/paths)
-  routes/                 # Overview, McpConfig, Skills, DiffSync, Tools, Settings, PathRegistry
+  main.tsx, App.tsx       # App is the layout shell; routes registered in App.tsx (paths /, /mcp, /skills, /instructions, /diff, /tools, /settings, /settings/paths)
+  routes/                 # Overview, McpConfig, Skills, Instructions, DiffSync, Tools, Settings, PathRegistry
   components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, TextDiff, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette; page parts in mcp/, diff/, skills/, tools/
   context/                # ScanContext, WsContext, ToastContext
   hooks/                  # useScan, useWatcher (event subscription), useEditSession, useUnsavedGuard, useServerCopy, useDialogFocus

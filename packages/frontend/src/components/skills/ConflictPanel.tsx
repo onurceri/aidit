@@ -1,4 +1,5 @@
 import { AlertTriangle, Loader } from 'lucide-react';
+import { TextDiff } from '../TextDiff';
 import type { ConflictCurrent } from '../../lib/skills';
 
 export interface ConflictState {
@@ -8,6 +9,8 @@ export interface ConflictState {
 
 interface ConflictPanelProps {
   conflict: ConflictState;
+  /** The unsaved text, compared with what is on disk now. */
+  mine: string;
   readOnly: boolean;
   saving: boolean;
   onUseDisk: () => void;
@@ -16,6 +19,7 @@ interface ConflictPanelProps {
 
 export function ConflictPanel({
   conflict,
+  mine,
   readOnly,
   saving,
   onUseDisk,
@@ -34,9 +38,14 @@ export function ConflictPanel({
         </div>
       </div>
       {!deleted ? (
-        <pre className="max-h-32 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
-          {conflict.current.content}
-        </pre>
+        <div className="card max-h-64 overflow-auto">
+          <TextDiff
+            oldText={conflict.current.content}
+            newText={mine}
+            oldLabel="On disk now"
+            newLabel="Your text"
+          />
+        </div>
       ) : null}
       <div className="flex items-center gap-1.5 justify-end">
         {!deleted ? (

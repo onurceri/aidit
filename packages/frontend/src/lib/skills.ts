@@ -101,8 +101,8 @@ export function needsGlobalConfirm(
   );
 }
 
-export function globalWriteMessage(realPath: string): string {
-  return `This writes to ${displayPath(realPath)}. It is a global skill: the change affects every project and agent that uses it.`;
+export function globalWriteMessage(realPath: string, noun = 'skill'): string {
+  return `This writes to ${displayPath(realPath)}. It is a global ${noun}: the change affects every project and agent that uses it.`;
 }
 
 /** The canonical file behind a listed path, or the path itself when it is not listed. */
@@ -175,7 +175,7 @@ export function describeSkillError(err: unknown, fallback: string): string {
     case 'copy_incomplete':
       return `The copy stopped part way, so the destination is incomplete. ${message}`;
     case 'path_changed':
-      return 'The file now resolves to a different location (a link changed on disk). Nothing was written there; close this and open the skill again.';
+      return 'The file now resolves to a different location (a link changed on disk). Nothing was written there; close this and open the file again.';
     case 'destination_type_mismatch':
       return `Nothing was copied: ${message}.`;
     default:

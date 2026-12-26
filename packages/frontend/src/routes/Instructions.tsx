@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, FileText, FileX, Loader, RefreshCw } from 'lucide-react';
+import { AlertTriangle, FilePlus, FileText, FileX, Loader, PenLine, RefreshCw } from 'lucide-react';
 import type { InstructionFile } from '../../../shared/instructions.js';
 import { InstructionDetail } from '../components/instructions/InstructionDetail';
 import { InstructionList } from '../components/instructions/InstructionList';
+import { CopyTextButton } from '../components/text/CopyTextButton';
+import { CopyTextDialog } from '../components/text/CopyTextDialog';
+import { TextFileEditor, type TextEditSession } from '../components/text/TextFileEditor';
 import { EmptyState, Page, SplitView } from '../components/Layout';
 import { useScannedList } from '../hooks/useScannedList';
-import { NO_FILTER, filterInstructions, limitText, locationLabel } from '../lib/instructions';
+import {
+  NO_FILTER,
+  filterInstructions,
+  instructionCopyOptions,
+  limitText,
+  locationLabel,
+} from '../lib/instructions';
 import { displayPath } from '../lib/paths';
-import { instructionsApi } from '../lib/textApi';
+import { instructionsApi, type TextSnapshot } from '../lib/textApi';
 
 const TITLE = 'Instructions';
 
@@ -16,6 +25,11 @@ export function Instructions() {
   const [filter, setFilter] = useState(NO_FILTER);
   /** The record as last seen, so a deleted file can still be named. */
   const [selected, setSelected] = useState<InstructionFile | null>(null);
+  const [editor, setEditor] = useState<TextEditSession | null>(null);
+  const [copySource, setCopySource] = useState<{
+    file: InstructionFile;
+    snapshot: TextSnapshot;
+  } | null>(null);
 
   const files = useMemo(() => data?.files ?? [], [data]);
   const filtered = useMemo(() => filterInstructions(files, filter), [files, filter]);
@@ -65,8 +79,81 @@ export function Instructions() {
       : []),
   ];
 
+  const selectById = (id: string) => {
+    const file = files.find((item) => item.locations.some((location) => location.id === id));
+    if (file) setSelected(file);
+  };
+
+  const newFile =
+    data.available.length > 0 ? (
+      <label className="flex items-center gap-1.5 text-xs text-fg-2">
+        <FilePlus className="h-3.5 w-3.5" />
+        <span className="sr-only">New file</span>
+        <select
+          className="select h-8 text-xs"
+          value=""
+          onChange={(e) => {
+            const location = data.available.find((item) => item.id === e.target.value);
+            if (!location) return;
+            setEditor({
+              id: location.id,
+              label: displayPath(location.absolutePath),
+              path: location.absolutePath,
+              global: location.scope === 'global',
+              content: '',
+              contentHash: null,
+              lastModified: null,
+            });
+          }}
+        >
+          <option value="">New file…</option>
+          {data.available.map((location) => (
+            <option key={location.id} value={location.id}>
+              {displayPath(location.absolutePath)}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null;
+
+  const renderActions = (file: InstructionFile, snapshot: TextSnapshot) => (
+    <>
+      <CopyTextButton text={snapshot.content} />
+      <button
+        type="button"
+        className="btn-secondary btn-sm"
+        onClick={() => setCopySource({ file, snapshot })}
+      >
+        Compare &amp; copy…
+      </button>
+      {snapshot.readOnlyReason ? (
+        <span className="text-xs text-fg-2">{snapshot.readOnlyReason}</span>
+      ) : (
+        <button
+          type="button"
+          className="btn-secondary btn-sm"
+          onClick={() =>
+            setEditor({
+              ...snapshot,
+              label: locationLabel(file.locations[0]),
+              global: snapshot.requiresGlobalConfirm,
+            })
+          }
+        >
+          <PenLine className="h-3.5 w-3.5" />
+          Edit
+        </button>
+      )}
+    </>
+  );
+
   return (
-    <Page title={TITLE} description={`Project: ${displayPath(data.workspaceDir)}`} bare>
+    <Page
+      title={TITLE}
+      description={`Project: ${displayPath(data.workspaceDir)}`}
+      bare
+      actions={newFile}
+    >
       {notices.length > 0 ? (
         <div role="status" className="space-y-1 border-b border-border bg-surface-2 px-6 py-2">
           {notices.map((notice) => (
@@ -90,7 +177,11 @@ export function Instructions() {
         }
       >
         {current ? (
-          <InstructionDetail key={current.id} file={current} />
+          <InstructionDetail
+            key={current.id}
+            file={current}
+            actions={(snapshot) => renderActions(current, snapshot)}
+          />
         ) : selected ? (
           <EmptyState icon={FileX} title={`${locationLabel(selected.locations[0])} is gone`}>
             The file was deleted or moved outside aidit. Choose another one from the list.
@@ -103,6 +194,53 @@ export function Instructions() {
           </EmptyState>
         )}
       </SplitView>
+
+      {editor ? (
+        <TextFileEditor
+          key={editor.id}
+          api={instructionsApi}
+          session={editor}
+          noun="file"
+          deletedOnDisk={
+            editor.contentHash !== null &&
+            !files.some((file) => file.locations.some((location) => location.id === editor.id))
+          }
+          onSaved={(result) => {
+            // From here on the file exists, so its removal is worth a notice.
+            setEditor((open) => open && { ...open, ...result });
+            void reload();
+          }}
+          onClose={() => {
+            selectById(editor.id);
+            setEditor(null);
+          }}
+        />
+      ) : null}
+
+      {copySource ? (
+        <CopyTextDialog
+          title="Compare and copy"
+          source={{
+            id: copySource.file.id,
+            api: instructionsApi,
+            label: `${locationLabel(copySource.file.locations[0])}, read by ${copySource.file.locations[0].readers.map((reader) => reader.label).join(', ')}`,
+            path: copySource.snapshot.realPath,
+          }}
+          options={() =>
+            instructionCopyOptions(
+              copySource.file,
+              copySource.snapshot.content,
+              files,
+              data.available,
+            )
+          }
+          onClose={() => setCopySource(null)}
+          onCopied={() => {
+            setCopySource(null);
+            void reload();
+          }}
+        />
+      ) : null}
     </Page>
   );
 }
