@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
@@ -6,6 +6,8 @@ interface ConfirmModalProps {
   open: boolean;
   title: string;
   description: string;
+  /** Shown under the description, e.g. a list of what will change. */
+  children?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'default';
@@ -17,6 +19,7 @@ export function ConfirmModal({
   open,
   title,
   description,
+  children,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   variant = 'danger',
@@ -61,6 +64,7 @@ export function ConfirmModal({
             <p id={`${id}-description`} className="mt-1.5 text-sm text-fg-2">
               {description}
             </p>
+            {children}
           </div>
         </div>
         <div className="mt-6 flex justify-end gap-2">

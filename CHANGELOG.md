@@ -22,6 +22,9 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - Saving while aidit is not running says that it can't be reached.
 - Settings say when a port or backup retention value is out of range and was not saved.
 - The new skill form says which folder name a skill will get when the typed name can't be used.
+- Importing a paths file shows the paths it adds and asks before importing them.
+- Writing a skill outside the workspace asks for confirmation even if its path is marked as project-scoped.
+- Exported profiles redact values named like `OPENAI_KEY`, `GITHUB_PAT`, `BEARER` or a session id.
 
 ## [0.3.0] - 2026-12-25
 

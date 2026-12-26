@@ -43,6 +43,19 @@ describe('env and headers', () => {
     expect(fields).toEqual(['servers.s.env.API_KEY', 'servers.s.env.db-password']);
   });
 
+  it('redacts provider keys, access tokens by other names and session ids', () => {
+    const secrets = ['OPENAI_KEY', 'ANTHROPIC_KEY', 'BEARER', 'GITHUB_PAT', 'PAT', 'SOME_SESSION'];
+    const env = Object.fromEntries(secrets.map((name) => [name, 'literal-value-9999']));
+    expect(envOf(env)).toEqual(Object.fromEntries(secrets.map((name) => [name, `\${${name}}`])));
+    const { server } = redact(remote({ headers: { 'X-Session-Id': 'literal-value-9999' } }));
+    expect(server.headers).toEqual({ 'X-Session-Id': '${X_SESSION_ID}' });
+  });
+
+  it('keeps names that only look similar', () => {
+    const env = { PATH: '/usr/bin', MONKEY: 'see', KEY_PATH: '/tmp/a.pem', PATTERN: 'x' };
+    expect(envOf(env)).toEqual(env);
+  });
+
   it('redacts headers', () => {
     const { server } = redact(
       remote({
@@ -82,7 +95,7 @@ describe('env and headers', () => {
   it('finds secrets in the middle of a value', () => {
     expect(
       envOf({ NOTE: `use ${GH} here`, FLAGS: `--key=${SK}`, OPTS: 'run API_KEY=abc now' }),
-    ).toEqual({ NOTE: '${NOTE}', FLAGS: '${FLAGS}', OPTS: 'run API_KEY=${API_KEY} now' });
+    ).toEqual({ NOTE: '${NOTE}', FLAGS: '--key=${KEY}', OPTS: 'run API_KEY=${API_KEY} now' });
   });
 
   it('removes credentials from URL values under ordinary keys', () => {
