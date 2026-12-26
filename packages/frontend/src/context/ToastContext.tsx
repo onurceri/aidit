@@ -28,9 +28,9 @@ export function useToast() {
 }
 
 const ICONS: Record<ToastType, React.ReactNode> = {
-  success: <CheckCircle className="w-4 h-4 text-fg" />,
-  error: <XCircle className="w-4 h-4 text-fg" />,
-  warning: <AlertTriangle className="w-4 h-4 text-fg" />,
+  success: <CheckCircle className="w-4 h-4 flex-shrink-0 text-fg" />,
+  error: <XCircle className="w-4 h-4 flex-shrink-0 text-fg" />,
+  warning: <AlertTriangle className="w-4 h-4 flex-shrink-0 text-fg" />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -58,21 +58,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.type}`} role="status">
             {ICONS[toast.type]}
-            <span className="flex-1 text-sm text-fg">{toast.message}</span>
+            <span className="min-w-0 flex-1 text-sm text-fg wrap-anywhere">{toast.message}</span>
             {toast.action ? (
               <button
                 onClick={() => {
                   toast.action?.onClick();
                   removeToast(toast.id);
                 }}
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm flex-shrink-0"
               >
                 {toast.action.label}
               </button>
             ) : null}
             <button
               onClick={() => removeToast(toast.id)}
-              className="text-fg-2 hover:text-fg p-0.5 -m-0.5"
+              className="flex-shrink-0 text-fg-2 hover:text-fg p-0.5 -m-0.5"
               aria-label="Dismiss"
             >
               <X className="w-3.5 h-3.5" />

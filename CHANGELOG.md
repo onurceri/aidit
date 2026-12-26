@@ -9,6 +9,10 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
 
+### Fixed
+
+- A notice with a long file path no longer pushes its buttons outside the box.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
