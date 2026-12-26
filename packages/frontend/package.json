@@ -20,7 +20,7 @@
     "monaco-editor": "^0.58.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-markdown": "^9.1.0",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.8",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1"
