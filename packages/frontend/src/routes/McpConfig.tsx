@@ -47,7 +47,7 @@ export function McpConfig() {
   );
 
   // Without a route the first choice sticks, so a rescan can't switch targets.
-  const defaultRef = useRef<string>();
+  const defaultRef = useRef<string | undefined>(undefined);
   if (scanResult && !pickerTargets.some((t) => t.id === defaultRef.current)) {
     defaultRef.current = getDefaultTargetId(scanResult);
   }

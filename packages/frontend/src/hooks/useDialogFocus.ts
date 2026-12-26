@@ -12,7 +12,7 @@ const stack: HTMLElement[] = [];
 export function useDialogFocus(
   open: boolean,
   onClose: () => void,
-  initialFocusRef?: RefObject<HTMLElement>,
+  initialFocusRef?: RefObject<HTMLElement | null>,
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);

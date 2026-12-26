@@ -52,7 +52,7 @@ aidit/
 │   │       ├── workspace.ts    # active workspace and project directory settings
 │   │       ├── db/             # node:sqlite tables and migrations
 │   │       └── routes/         # HTTP API
-│   └── frontend/               # React 18 + Vite + Tailwind + Lucide
+│   └── frontend/               # React 19 + Vite + Tailwind + Lucide
 │       └── src/
 │           ├── routes/         # Overview, MCP, Skills, Tools, Diff & Sync, Settings, Paths
 │           ├── components/
