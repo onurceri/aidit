@@ -54,7 +54,8 @@ const asText = (value: unknown): string =>
         ? ''
         : String(value);
 const unique = (values: string[]) => [...new Set(values)];
-const dropLeadingLines = (text: string) => text.replace(/^(?:[ \t]*\r?\n)+/, '');
+/** One blank line after the frontmatter is only a separator. Any more belong to the prompt. */
+const dropSeparator = (text: string) => text.replace(/^[ \t]*\r?\n/, '');
 
 export interface Frontmatter {
   data: Record<string, unknown>;
@@ -67,7 +68,7 @@ export function splitFrontmatter(content: string): Frontmatter {
   const match = FRONTMATTER.exec(content);
   if (!match)
     return { data: {}, body: content.replace(/^\uFEFF/, ''), present: false, error: null };
-  const body = dropLeadingLines(content.slice(match[0].length));
+  const body = dropSeparator(content.slice(match[0].length));
   // Hints such as `[pr] [priority]` are common and documented, but not valid YAML.
   const yaml = (match[1] ?? '').replace(
     /^(argument-hint:[ \t]*)([^'"\s|>].*?)[ \t]*$/m,

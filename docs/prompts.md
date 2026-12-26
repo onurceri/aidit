@@ -49,6 +49,9 @@ Everything else blocks the conversion, and the page lists the reasons: shell com
 files, numbered or named arguments, tool permissions and other settings, and text that would turn
 into syntax the other tool acts on. Such a prompt can still be saved to the library as text.
 
+The prompt text itself is kept exactly, blank lines included. One blank line between the
+frontmatter and the text counts as a separator, not as part of the prompt.
+
 What stays different:
 
 - Claude Code may start a command by itself. aidit adds `disable-model-invocation: true` to

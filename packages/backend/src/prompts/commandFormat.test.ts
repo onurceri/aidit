@@ -48,6 +48,25 @@ describe('Claude Code and Gemini CLI round trip', () => {
     }
   });
 
+  it('keeps blank lines at the start and end of the prompt', () => {
+    for (const text of [
+      '\n\nReview {{args}}\n\n',
+      '\nReview',
+      '  \n\t\n  Review\n',
+      '\r\n\r\nReview',
+    ]) {
+      const gemini = `prompt = ${JSON.stringify(text)}\n`;
+      const claude = plan('gemini-cli', gemini)['claude-code'].text!;
+      expect(parseToml(plan('claude-code', claude)['gemini-cli'].text!).prompt).toBe(text);
+      const library = plan('gemini-cli', gemini).library.text!;
+      expect(parseToml(plan('library', library)['gemini-cli'].text!).prompt).toBe(text);
+    }
+    // One blank line after the frontmatter is a separator, with or without it the text is the same.
+    for (const gap of ['', '\n', '\r\n']) {
+      expect(splitFrontmatter(`---\ndescription: x\n---\n${gap}Review`).body).toBe('Review');
+    }
+  });
+
   it('says who may start the command and what happens without an argument', () => {
     const gemini = plan('claude-code', 'Plain')['gemini-cli'].notes.join(' ');
     expect(gemini).toContain('may start this command by itself');

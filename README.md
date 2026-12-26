@@ -89,13 +89,13 @@ Read, edit, create and copy skills in global and project folders, including the 
   </picture>
 </p>
 
-### Compare and edit your agents' instructions
+### Compare and edit instruction files
 
-See every `AGENTS.md` and `CLAUDE.md` in the project next to the global ones, with the tools that read each file. Compare two of them, copy the text across after a preview, and restore the old version if you change your mind. [Which files are listed and why](https://github.com/onurceri/aidit/blob/main/docs/instruction-files.md).
+See every `AGENTS.md` and `CLAUDE.md` in the project next to the global ones, with the tools that read each file according to their documentation. Compare two of them, copy the text across after a preview, and restore the old version if you change your mind. [Which files are listed and why](https://github.com/onurceri/aidit/blob/main/docs/instruction-files.md).
 
 ### Reuse prompts and slash commands
 
-Keep prompts as plain Markdown files, fill in `{{branch}}` or any other variable, and copy the result. See the slash commands of Claude Code and Gemini CLI in one list, and convert a simple one from one tool to the other. aidit tells you when something can't be carried over. [Folders, names and limits](https://github.com/onurceri/aidit/blob/main/docs/prompts.md).
+Keep prompts as plain Markdown files, fill in `{{branch}}` or any other variable, and copy the result. See the slash commands of Claude Code and Gemini CLI in one list, and convert a simple one between these two. aidit tells you when something can't be carried over. [Folders, names and limits](https://github.com/onurceri/aidit/blob/main/docs/prompts.md).
 
 ### Check, set up and share from one page
 
@@ -121,7 +121,18 @@ The **Tools** page finds missing commands, empty environment variables and malfo
 
 ## Supported agents
 
-**35 tools**, plus the shared `.agents/skills` folders:
+aidit knows the config files or skills folders of **35 tools**. Not every feature covers all of them:
+
+| Feature                                   | Tools                                                                         |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| MCP servers: edit, compare, copy          | 34 of the 35, all except OpenClaw                                             |
+| Skills: read, edit, copy                  | 22 of the 35, plus the shared `.agents/skills` folders                        |
+| Instructions: `AGENTS.md` and `CLAUDE.md` | Claude Code and Codex. For other tools, only `AGENTS.md` files in the project |
+| Slash commands: list, edit, convert       | Claude Code and Gemini CLI                                                    |
+
+The tests check that aidit writes each format and reads it back. They do not start the tools, so they can't show that a copied server or a converted command behaves the same in every tool. [What was checked](https://github.com/onurceri/aidit/blob/main/docs/transfer-support.md).
+
+The tools:
 
 Claude Code · Claude Desktop · OpenAI Codex · Google Antigravity · Gemini CLI · GitHub Copilot CLI · VS Code · Cursor · Devin Desktop (Windsurf) · Kiro · Amazon Q · Cline · Roo Code · Kilo Code · Continue · Zed · opencode · Crush · Amp · Goose · Qwen Code · Factory Droid · Augment · JetBrains Junie · Warp · Mistral Vibe · Kimi Code · Grok Build · Trae · LM Studio · Pi · Hermes Agent · Qoder CLI · Tencent CodeBuddy · OpenClaw
 
