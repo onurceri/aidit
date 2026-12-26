@@ -120,6 +120,9 @@ def prepare_tools(page):
     page.get_by_role("tab", name="Diagnostics").click()
     page.get_by_role("button", name=re.compile("run|check", re.I)).first.click()
     page.wait_for_load_state("networkidle")
+    # The result notice would cover the report.
+    page.locator(".toast button").click()
+    page.locator(".toast").wait_for(state="detached")
 
 
 PAGES = [
