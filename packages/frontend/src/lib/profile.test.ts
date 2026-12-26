@@ -364,3 +364,41 @@ describe('import, preview, save and export', () => {
     expect(profileToServerInput(b)).toMatchObject({ url: 'https://${HOST}/x', headers: {} });
   });
 });
+
+describe('secret:// references', () => {
+  const server = {
+    name: 's',
+    transport: 'http' as const,
+    enabled: true,
+    env: { API_KEY: 'secret://API_KEY', NOTE: 'secret://team/note' },
+    headers: { Authorization: 'Bearer secret://team/API_KEY' },
+    url: 'https://x.dev/mcp?token=secret://API_KEY&key=secret%3A%2F%2FAPI_KEY',
+  };
+  const stdio = {
+    name: 'c',
+    transport: 'stdio' as const,
+    enabled: true,
+    command: 'npx',
+    args: ['--token', 'secret://T', '--api-key=secret://K', '-e', 'API_KEY=secret://K'],
+  };
+
+  it('survives create, export and import unchanged', () => {
+    const created = createProfile({ name: 'p', servers: [server, stdio] });
+    expect(created.redactedFields).toEqual([]);
+    const parsed = parseProfileJson(profileJson(created.profile));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.redactedFields).toEqual([]);
+    expect(parsed.profile.servers[0]).toMatchObject(server);
+    expect(parsed.profile.servers[1]).toMatchObject(stdio);
+  });
+
+  it('does not let a key through that only looks like a reference', () => {
+    for (const value of [`secret://${SK}`, 'secret://K hunter2', 'secret://', 'mysecret://K']) {
+      const { profile } = createProfile({
+        name: 'p',
+        servers: [{ ...server, env: { API_KEY: value } }],
+      });
+      expect(profile.servers[0].env).toEqual({ API_KEY: '${API_KEY}' });
+    }
+  });
+});

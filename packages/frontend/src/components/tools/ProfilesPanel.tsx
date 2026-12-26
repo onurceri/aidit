@@ -39,6 +39,7 @@ import { relativeTime } from '../../lib/time';
 import { ConfigFilePicker } from './ConfigFilePicker';
 import { SourceServerPicker } from './SourceServerPicker';
 import { ApplyResultList, BulkPlanPreview, ConflictModeControl } from './BulkPlanPreview';
+import { SecretReferenceNote } from '../SecretReferenceNote';
 import { ExposureNotice } from '../ExposureNotice';
 import { ConfirmApplyModal } from './ConfirmApplyModal';
 
@@ -449,6 +450,7 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
             <pre className="max-h-60 overflow-auto rounded-md border border-border bg-surface-2 p-3 font-mono text-[11px] text-fg-2">
               {activeJson}
             </pre>
+            <SecretReferenceNote servers={activeServers} />
           </div>
 
           <div className="border-t border-border pt-4 space-y-4">

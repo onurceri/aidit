@@ -1,7 +1,7 @@
 import { getAuthToken } from '../api/client';
 
 export type DiagnosticCheckStatus = 'ok' | 'warn' | 'error' | 'skipped';
-export type DiagnosticCheckId = 'command' | 'env' | 'url' | 'transport';
+export type DiagnosticCheckId = 'command' | 'env' | 'url' | 'transport' | 'reference';
 export type DiagnosticServerStatus = 'ok' | 'warn' | 'error';
 
 export interface DiagnosticServerPayload {

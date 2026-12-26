@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ScanResult } from '../api/client';
-import { buildExposureReport, checkServer, copiedExposureFields, maskSecrets } from './exposure';
+import {
+  buildExposureReport,
+  checkServer,
+  copiedExposureFields,
+  maskSecrets,
+  secretReferenceFields,
+} from './exposure';
 
 const CANARY = 'CANARY7f3a9b2c4d';
 const TOKEN = `sk-${CANARY}xyz123`;
@@ -34,11 +40,13 @@ describe('checkServer', () => {
     '{env:API_KEY}',
     '{file:~/.keys/api}',
     '${API_KEY:-}',
-    'secret://API_KEY',
-    'Bearer secret://team/API_KEY',
     'Bearer ${API_KEY}',
   ])('counts %s as a reference, not as a key', (value) => {
     expect(checkServer({ env: { API_KEY: value } })).toEqual({ exposures: [], references: 1 });
+  });
+
+  it.each(['secret://API_KEY', 'Bearer secret://team/API_KEY'])('does not count %s', (value) => {
+    expect(checkServer({ env: { API_KEY: value } })).toEqual({ exposures: [], references: 0 });
   });
 
   it('keeps references in addresses apart from keys', () => {
@@ -87,6 +95,17 @@ it('names the argument that a copy would carry along', () => {
   expect(copiedExposureFields({ args: ['--token', '${TOKEN}'] })).toEqual([]);
 });
 
+it('names the fields with a secret:// reference, not the reference', () => {
+  expect(
+    secretReferenceFields({
+      env: { A_KEY: 'secret://team/A', B_KEY: '${B}' },
+      headers: { Authorization: 'Bearer secret://C' },
+      url: 'https://x.dev?key=secret%3A%2F%2FD',
+      args: ['-y', '--token=secret://E'],
+    }),
+  ).toEqual(['env A_KEY', 'header Authorization', 'URL', 'argument 2']);
+});
+
 it('never puts a value into the report, even when it was pasted as a name', () => {
   const config = (path: string, extra: object) => ({
     pathEntryId: path,
@@ -121,7 +140,8 @@ it('never puts a value into the report, even when it was pasted as a name', () =
   expect(report.findings.length).toBeGreaterThanOrEqual(4);
   expect(report).toMatchObject({
     serverCount: 2,
-    references: 1,
+    references: 0,
+    secretReferences: [{ agent: 'Cursor', server: 'ok', fields: ['env API_KEY'] }],
     uncheckedPaths: ['/broken.json'],
   });
   expect(JSON.stringify(report)).not.toContain('CANARY');

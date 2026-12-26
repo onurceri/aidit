@@ -7,7 +7,7 @@ import { displayPath } from '../../lib/paths';
 /** Lists where a key may be stored in plain text. Shows names and places, never values. */
 export function SecurityPanel({ scanResult }: { scanResult: ScanResult }) {
   const report = useMemo(() => buildExposureReport(scanResult), [scanResult]);
-  const { findings, serverCount, references, uncheckedPaths } = report;
+  const { findings, serverCount, references, secretReferences, uncheckedPaths } = report;
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
   return (
@@ -27,8 +27,7 @@ export function SecurityPanel({ scanResult }: { scanResult: ScanResult }) {
         {references > 0 ? (
           <p className="text-xs text-fg-2">
             {plural(references, 'field')} {references === 1 ? 'uses' : 'use'} a reference such as{' '}
-            <code className="code">{'${NAME}'}</code> or <code className="code">secret://NAME</code>{' '}
-            instead of a key. aidit did not check whether{' '}
+            <code className="code">{'${NAME}'}</code> instead of a key. aidit did not check whether{' '}
             {references === 1 ? 'it works' : 'they work'}.
           </p>
         ) : null}
@@ -70,6 +69,30 @@ export function SecurityPanel({ scanResult }: { scanResult: ScanResult }) {
             </tbody>
           </table>
         </div>
+      ) : null}
+
+      {secretReferences.length > 0 ? (
+        <section className="card space-y-2 p-4 text-xs" aria-label="Secret references">
+          <h2 className="heading-section">
+            <code className="code">secret://</code> references, not verified
+          </h2>
+          <p className="text-fg-2">
+            aidit only recognises the notation. It does not look the key up or check that it exists.
+            The tool that reads the file, or the program that starts it, must replace the reference
+            at runtime. Otherwise the server receives it as plain text.
+          </p>
+          <ul className="divide-y divide-border">
+            {secretReferences.map((item) => (
+              <li key={item.key} className="py-1.5 text-fg">
+                {item.agent} · <span className="font-medium">{item.server}</span>:{' '}
+                <span className="font-mono">{item.fields.join(', ')}</span>
+                <span className="block break-all font-mono text-fg-3">
+                  {displayPath(item.path)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       <section className="card space-y-2 p-4 text-xs text-fg-2" aria-label="Good to know">

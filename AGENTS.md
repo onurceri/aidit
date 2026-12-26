@@ -98,5 +98,6 @@ src/
 - **Stale writes**: every write sends the `lastModified` captured when the edit or confirmation was opened, never the latest scanned one. The MCP page does this through `useEditSession`.
 - **Dialect capabilities**: each dialect declares `capabilities` (env, headers, SSE). `dialectCapabilities.test.ts` checks them against what `encode` and `decode` keep.
 - **Skills**: links are followed only into registered skills folders and writes go to the real file (`writer/skillAccess.ts`). Global writes need `confirmGlobal: true`.
+- **Secrets**: `lib/profile.ts` holds the recognition rules, `lib/exposure.ts` reports field names only, never values. `secret://` references are kept and never resolved; aidit must not call a secret manager.
 - **Modals** use `useDialogFocus` for focus, Tab and Escape.
 - **Startup sequence** (see `index.ts`): `initializeRegistry()` → `createServer()` → `attachWsServer(httpServer)` → `initializeWatcher()` → `listen()`. Order matters — registry must exist before watcher starts.

@@ -18,6 +18,7 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - Commands with plain text and one argument can be converted between Claude Code and Gemini CLI. Anything that can't be carried over, such as shell commands or tool permissions, blocks the conversion with a reason.
 - **Tools → Security** lists MCP env values, headers and URL parameters that may hold a key in plain text. It shows names and places, never values, and does not test or send anything.
 - Copying MCP servers names the fields that may hold a plain text key, and the file they would go to.
+- `secret://` references are recognised in MCP settings and never counted as plain text keys. Compare, copy and profile export keep them unchanged, and aidit says that they are not verified and need support in the target tool. aidit never looks them up.
 - A new skill or text file can be undone right after it was created, as long as nobody edited it.
 - Copying an MCP server can give it another name in the destination.
 - Copy dialogs list the tools and files that can't be a destination, with the reason, and say whether a copy is direct or converted.

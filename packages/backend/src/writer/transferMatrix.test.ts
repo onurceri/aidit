@@ -30,15 +30,15 @@ const stdio: NormalizedServer = {
   name: 'srv',
   transport: 'stdio',
   command: 'npx',
-  args: ['-y', 'pkg'],
-  env: { API_KEY: 'k' },
+  args: ['-y', 'pkg', '--token', 'secret://team/TOKEN'],
+  env: { API_KEY: 'k', OTHER_KEY: 'secret://OTHER_KEY' },
   enabled: true,
 };
 const http: NormalizedServer = {
   name: 'srv',
   transport: 'http',
-  url: 'https://x.test/mcp',
-  headers: { Authorization: 'Bearer t' },
+  url: 'https://x.test/mcp?key=secret://URL_KEY',
+  headers: { Authorization: 'Bearer t', 'X-Key': 'secret://OTHER_KEY' },
   enabled: true,
 };
 
@@ -79,7 +79,7 @@ describe.each(files)('from $name', (source) => {
         name: 'srv',
         transport: 'stdio',
         command: 'npx',
-        args: ['-y', 'pkg'],
+        args: stdio.args,
       });
       const env = fromStdio.capabilities.stdio.env && toStdio.capabilities.stdio.env;
       expect(toStdio.server.env, pair).toEqual(env ? stdio.env : undefined);

@@ -60,8 +60,13 @@ const SENSITIVE_WORD_RE = /(^|[_\-.])(key|pat|bearer|session)($|[_\-.](?!(path|f
 /** Query parameter names that carry credentials in URLs but are too generic elsewhere. */
 const SENSITIVE_QUERY_KEY_RE = /^(key|sig|signature|jwt)$/i;
 const ENV_REF_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g;
-/** Every reference syntax we keep, including `${env:VAR}` and `${input:id}`. */
-const ANY_REF_RE = /\$\{(?:(?:env|input):)?[A-Za-z_][A-Za-z0-9_-]*\}|\$[A-Z_][A-Z0-9_]*/g;
+/** `secret://NAME`, also percent-encoded in URLs. aidit never resolves it. */
+const SECRET_REF = String.raw`(?<![A-Za-z0-9_])secret(?:://|%3[Aa]%2[Ff]%2[Ff])[A-Za-z0-9_][A-Za-z0-9_./-]*`;
+/** Every reference syntax we keep, including `${env:VAR}`, `${input:id}` and `secret://NAME`. */
+const ANY_REF_RE = new RegExp(
+  String.raw`\$\{(?:(?:env|input):)?[A-Za-z_][A-Za-z0-9_-]*\}|\$[A-Z_][A-Z0-9_]*|${SECRET_REF}`,
+  'g',
+);
 /** Token formats distinctive enough to be recognised anywhere inside a string. */
 const TOKEN_SHAPES: RegExp[] = [
   /(?<![A-Za-z0-9_-])(?:sk|pk|rk)-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{10,}/,
@@ -99,12 +104,21 @@ function containsSecretPattern(value: string): boolean {
   );
 }
 
+/** Takes references out, except one that has a real key pasted into it. */
+function stripReferences(value: string): string {
+  return value.replace(ANY_REF_RE, (match) => (hasTokenShape(match) ? match : ''));
+}
+
+export function hasSecretReference(value: string): boolean {
+  return new RegExp(SECRET_REF).test(value);
+}
+
 /**
  * True when nothing literal is left besides references and the harmless syntax
  * around them, e.g. `Bearer ${TOKEN}` or `session=${SESSION}`.
  */
 export function isReferenceOnly(value: string): boolean {
-  const rest = value.replace(ANY_REF_RE, '');
+  const rest = stripReferences(value);
   if (rest === value) return false;
   return !/[A-Za-z0-9]/.test(rest.replace(/\b(?:Bearer|Basic|Token|ApiKey)\b|[A-Za-z_-]+=/gi, ''));
 }
@@ -223,7 +237,7 @@ export function redactStringValue(
   if (!raw.trim() || isReferenceOnly(raw)) return unchanged;
   if (isSensitiveKey(placeholderSource)) return whole;
   const value = redactInline(raw);
-  if (containsSecretPattern(value.replace(ANY_REF_RE, ''))) return whole;
+  if (containsSecretPattern(stripReferences(value))) return whole;
   return { value, changed: value !== raw };
 }
 
@@ -239,7 +253,7 @@ function redactArg(arg: string): string {
     return safe === value ? arg : `${name}=${safe}`;
   }
   const value = redactInline(arg);
-  return containsSecretPattern(value.replace(ANY_REF_RE, '')) ? '${REDACTED}' : value;
+  return containsSecretPattern(stripReferences(value)) ? '${REDACTED}' : value;
 }
 
 export function redactArgs(args: string[]): { args: string[]; changedIndexes: number[] } {

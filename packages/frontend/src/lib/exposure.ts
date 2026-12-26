@@ -4,6 +4,7 @@
  */
 import type { ConfigResult, ScanResult } from '../api/client';
 import {
+  hasSecretReference,
   hasTokenShape,
   isReferenceOnly,
   isSensitiveKey,
@@ -33,11 +34,10 @@ export const REASON_TEXT: Record<ExposureReason, string> = {
   address: 'This part of the address usually carries a credential.',
 };
 
-/** `secret://NAME`, `{env:NAME}` and `${NAME:-}` count as references next to `${NAME}`. */
+/** `{env:NAME}` and `${NAME:-}` count as references next to `${NAME}` and `secret://NAME`. */
 function normalizeReferences(value: string): string {
   const reference = (match: string) => (hasTokenShape(match) ? match : '${REFERENCE}');
   return value
-    .replace(/secret(?::\/\/|%3A%2F%2F)[A-Za-z0-9_][A-Za-z0-9_./-]*/gi, reference)
     .replace(/\$?\{(?:env|file|input):[^{}\s]+\}/g, reference)
     .replace(/\$\{[A-Za-z_]\w*:-\}/g, reference);
 }
@@ -99,7 +99,7 @@ export function checkServer(server: ServerFields): { exposures: Exposure[]; refe
   const check = (kind: string, values: Record<string, string> | undefined) => {
     for (const [name, value] of Object.entries(values ?? {})) {
       const result = checkValue(name, String(value ?? ''));
-      if (result === 'reference') references += 1;
+      if (result === 'reference') references += hasSecretReference(String(value)) ? 0 : 1;
       else if (result) exposures.push({ field: `${kind} ${safeName(name)}`, reason: result });
     }
   };
@@ -118,6 +118,30 @@ export function copiedExposureFields(server: ServerFields & { args?: string[] })
   ];
 }
 
+/** Fields with a `secret://` reference. aidit knows the notation and nothing about the key. */
+export function secretReferenceFields(server: ServerFields & { args?: string[] }): string[] {
+  const named = (kind: string, values: Record<string, string> | undefined) =>
+    Object.entries(values ?? {})
+      .filter(([, value]) => hasSecretReference(String(value ?? '')))
+      .map(([name]) => `${kind} ${safeName(name)}`);
+  return [
+    ...named('env', server.env),
+    ...named('header', server.headers),
+    ...(server.url && hasSecretReference(server.url) ? ['URL'] : []),
+    ...(server.args ?? []).flatMap((arg, i) =>
+      hasSecretReference(arg) ? [`argument ${i + 1}`] : [],
+    ),
+  ];
+}
+
+export interface SecretReferences {
+  key: string;
+  agent: string;
+  server: string;
+  fields: string[];
+  path: string;
+}
+
 export interface ExposureFinding extends Exposure {
   key: string;
   agent: string;
@@ -129,7 +153,9 @@ export interface ExposureFinding extends Exposure {
 export interface ExposureReport {
   findings: ExposureFinding[];
   serverCount: number;
+  /** Fields with a reference other than `secret://`, such as `${NAME}`. */
   references: number;
+  secretReferences: SecretReferences[];
   /** Files that could not be parsed, so nothing in them was checked. */
   uncheckedPaths: string[];
 }
@@ -139,6 +165,7 @@ export function buildExposureReport(scan: ScanResult): ExposureReport {
     findings: [],
     serverCount: 0,
     references: 0,
+    secretReferences: [],
     uncheckedPaths: [],
   };
   const seen = new Set<string>();
@@ -151,6 +178,16 @@ export function buildExposureReport(scan: ScanResult): ExposureReport {
       const { exposures, references } = checkServer(server);
       report.serverCount += 1;
       report.references += references;
+      const fields = secretReferenceFields(server);
+      if (fields.length > 0) {
+        report.secretReferences.push({
+          key: String(report.secretReferences.length),
+          agent,
+          server: safeName(server.name),
+          fields,
+          path: config.absolutePath,
+        });
+      }
       exposures.forEach((exposure) =>
         report.findings.push({
           ...exposure,

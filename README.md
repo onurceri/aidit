@@ -186,6 +186,8 @@ These files decide **which commands your agents run**, so aidit is careful with 
 
 Backups, write history and `aidit scan` output contain your configs as they are, **including any secrets in them**. Profile redaction is best effort, so read a profile before you share it.
 
+References such as `secret://OPENAI_API_KEY` are kept as they are when you compare, copy or export servers. aidit only recognises the notation: it does not look the key up or check that it exists. The tool that reads the file, or the program that starts it, has to replace the reference at runtime.
+
 Found a vulnerability? Please [report it privately](https://github.com/onurceri/aidit/security/advisories/new).
 
 ## Good to know
