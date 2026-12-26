@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
@@ -106,5 +106,40 @@ describe('API errors', () => {
     });
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+});
+
+describe('production routing', () => {
+  let base: string;
+  let root: string;
+
+  beforeAll(async () => {
+    // `npx aidit` runs from ~/.npm/_npx, so the dashboard must load from under a dot folder.
+    root = mkdtempSync(join(tmpdir(), 'aidit-dot-'));
+    const hidden = join(root, '.npm', 'dist');
+    mkdirSync(hidden, { recursive: true });
+    writeFileSync(join(hidden, 'index.html'), '<html></html>');
+    base = await listen(createServer({ frontendDistPath: hidden }).httpServer);
+  });
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it.each(['/', '/mcp/claude-code', '/settings/paths'])('serves the app at %s', async (path) => {
+    const res = await fetch(`${base}${path}`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<html>');
+  });
+
+  it.each([
+    ['PUT', '/api/settings'],
+    ['PUT', '/api/paths'],
+    ['POST', '/api/paths/test'],
+    ['POST', '/api/paths/import'],
+    ['POST', '/api/diagnostics/readiness'],
+  ])('rejects %s %s without a body as a client error', async (method, path) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+    });
+    expect(res.status).toBe(400);
   });
 });
