@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, BookOpen, Loader, RefreshCw } from 'lucide-react';
 import type { SkillFile } from '../api/client';
 import { Page, SplitView, EmptyState } from '../components/Layout';
@@ -53,6 +54,9 @@ export function Skills() {
     null,
   );
   const didInitScope = useRef(false);
+  /** Other pages link to one skill with `?path=`. */
+  const [params] = useSearchParams();
+  const linkedPath = params.get('path');
   const previousData = useRef<SkillsData | null>(null);
   const { addToast } = useToast();
   const offerUndo = useOfferUndo();
@@ -92,8 +96,16 @@ export function Skills() {
   useEffect(() => {
     if (!data || didInitScope.current) return;
     didInitScope.current = true;
+    const linkedScope = (['global', 'project'] as const).find((name) =>
+      data[name].some((group) => group.skills.some((s) => s.absolutePath === linkedPath)),
+    );
+    if (linkedScope) {
+      setScope(linkedScope);
+      setSelectedPath(linkedPath);
+      return;
+    }
     if (data.global.length === 0 && data.project.length > 0) setScope('project');
-  }, [data]);
+  }, [data, linkedPath]);
 
   // Must run before the auto-select effect below, so its choice wins.
   useEffect(() => {

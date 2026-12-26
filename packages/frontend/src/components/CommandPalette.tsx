@@ -8,6 +8,7 @@ import {
   Wrench,
   GitCompare,
   FileText,
+  MessageSquareText,
   Settings,
   Database,
   LayoutDashboard,
@@ -87,6 +88,13 @@ export function CommandPalette() {
       icon: <FileText className="w-4 h-4" />,
       keywords: ['agents.md', 'claude.md', 'rules'],
       onSelect: () => runAction(() => navigate('/instructions')),
+    },
+    {
+      id: 'prompts',
+      label: 'Prompts',
+      icon: <MessageSquareText className="w-4 h-4" />,
+      keywords: ['library', 'slash commands', 'templates'],
+      onSelect: () => runAction(() => navigate('/prompts')),
     },
     {
       id: 'tools',

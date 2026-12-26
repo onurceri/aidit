@@ -13,6 +13,9 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 - **Instructions** page for `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `CLAUDE.local.md` in the selected project, and the global files of Claude Code and Codex. It shows where each file really is, which tools read it according to their documentation, and updates live.
 - Instruction files can be edited, compared side by side, copied to another file, created in documented places and restored from backups. Global files ask for confirmation.
+- **Prompts** page with a library of Markdown prompts, global or per project. Fill in `{{variables}}` and copy the result. The values are not saved.
+- The slash commands of Claude Code and Gemini CLI, with the name that starts each one, where it comes from and which one is used when names clash. Command files can be edited in place.
+- Commands with plain text and one argument can be converted between Claude Code and Gemini CLI. Anything that can't be carried over, such as shell commands or tool permissions, blocks the conversion with a reason.
 - A new skill or text file can be undone right after it was created, as long as nobody edited it.
 - Copying an MCP server can give it another name in the destination.
 - Copy dialogs list the tools and files that can't be a destination, with the reason, and say whether a copy is direct or converted.

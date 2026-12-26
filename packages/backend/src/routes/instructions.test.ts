@@ -171,23 +171,26 @@ describe('opening and writing', () => {
     expect((await save(id, 'x', null)).status).toBe(403);
   });
 
-  it('copies A over B, keeps A, and restores the old B', async () => {
-    const a = put(join(project, 'AGENTS.md'), 'A\n');
-    const b = put(join(project, 'CLAUDE.md'), 'B\n');
-    const target = (await open('project:CLAUDE.md')).body;
-    const saved = await save('project:CLAUDE.md', 'A\n', target.contentHash, {
-      sourceId: 'project:AGENTS.md',
+  it.each([
+    ['AGENTS.md', 'CLAUDE.md'],
+    ['CLAUDE.md', 'AGENTS.md'],
+  ])('copies %s over %s, keeps the source, and restores the old text', async (from, to) => {
+    const a = put(join(project, from), 'A\n');
+    const b = put(join(project, to), 'B\n');
+    const target = (await open(`project:${to}`)).body;
+    const saved = await save(`project:${to}`, 'A\n', target.contentHash, {
+      sourceId: `project:${from}`,
     });
     expect(saved.status).toBe(200);
     expect(saved.body.undoId).toBeNull();
     expect(readFileSync(b, 'utf-8')).toBe('A\n');
     expect(readFileSync(a, 'utf-8')).toBe('A\n');
 
-    const { backups } = (await api('GET', '/instructions/backups?id=project:CLAUDE.md')).body as {
+    const { backups } = (await api('GET', `/instructions/backups?id=project:${to}`)).body as {
       backups: { filename: string }[];
     };
     const restored = await api('POST', '/instructions/restore', {
-      id: 'project:CLAUDE.md',
+      id: `project:${to}`,
       filename: backups[0].filename,
       expectedContentHash: saved.body.contentHash,
     });

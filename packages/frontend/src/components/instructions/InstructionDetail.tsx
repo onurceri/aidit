@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Eye, FileCode, Globe, Loader } from 'lucide-react';
 import type { InstructionFile } from '../../../../shared/instructions.js';
+import { useTextSnapshot } from '../../hooks/useTextSnapshot';
 import { instructionsApi, type TextSnapshot } from '../../lib/textApi';
 import { folderLabel, locationLabel, statusText } from '../../lib/instructions';
 import { displayPath } from '../../lib/paths';
-import { describeSkillError } from '../../lib/skills';
 import { relativeTime } from '../../lib/time';
 import { SkillMarkdown } from '../skills/SkillMarkdown';
 
@@ -15,34 +15,13 @@ interface InstructionDetailProps {
 
 /** Key by file id. Content is read again whenever the listed version changes. */
 export function InstructionDetail({ file, actions }: InstructionDetailProps) {
-  const [snapshot, setSnapshot] = useState<TextSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const { id, status, lastModified, sizeBytes, realPath } = file;
-
-  useEffect(() => {
-    if (status !== 'ok') {
-      setSnapshot(null);
-      return;
-    }
-    let cancelled = false;
-    instructionsApi.open(id).then(
-      (result) => {
-        if (cancelled) return;
-        setSnapshot(result);
-        setError(null);
-      },
-      (err: unknown) => {
-        if (cancelled) return;
-        // Old text must not look current.
-        setSnapshot(null);
-        setError(describeSkillError(err, 'Failed to read the file'));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [id, status, lastModified, sizeBytes, realPath]);
+  const { snapshot, error } = useTextSnapshot(
+    instructionsApi,
+    status === 'ok' ? id : null,
+    `${lastModified} ${sizeBytes} ${realPath}`,
+  );
 
   const problem = statusText(status) ?? error;
   const primary = file.locations[0];

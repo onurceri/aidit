@@ -1,6 +1,7 @@
 import { useOfferUndo } from '../../context/UndoContext';
 import type { SkillWriteTokens } from '../../lib/skillsApi';
 import type { TextApi, TextWriteResult } from '../../lib/textApi';
+import { displayPath } from '../../lib/paths';
 import { SkillEditor } from '../SkillEditor';
 
 /** What is being edited. `contentHash` is null for a file that does not exist yet. */
@@ -46,7 +47,11 @@ export function TextFileEditor({
       ...(session.realPath ? { expectedRealPath: session.realPath } : {}),
       ...(tokens.confirmGlobal ? { confirmGlobal: true as const } : {}),
     });
-    offerUndo('Saved', result.undoId, result.path);
+    offerUndo(
+      result.undoId ? `Created ${displayPath(result.path)}` : 'Saved',
+      result.undoId,
+      result.path,
+    );
     onSaved(result);
     return result;
   };

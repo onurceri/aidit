@@ -1,4 +1,5 @@
 import type { InstructionsResponse } from '../../../shared/instructions.js';
+import type { PromptDetails, PromptsResponse } from '../../../shared/prompts.js';
 import { request, type SkillBackup, type SkillWriteTokens } from './skillsApi';
 
 /** A text file as opened: a write goes back with its hash and real path. */
@@ -12,6 +13,8 @@ export interface TextSnapshot {
   content: string;
   contentHash: string;
   lastModified: string;
+  /** Only for prompts and commands. */
+  details?: PromptDetails;
 }
 
 export interface TextWriteResult extends TextSnapshot {
@@ -52,4 +55,16 @@ export type TextApi = ReturnType<typeof createTextApi>;
 export const instructionsApi = {
   ...createTextApi('/api/instructions'),
   list: () => request<InstructionsResponse>('/api/instructions'),
+};
+
+export const promptsApi = {
+  ...createTextApi('/api/prompts'),
+  list: () => request<PromptsResponse>('/api/prompts'),
+  /** Deletes the version that was opened. The returned backup can be restored. */
+  remove: ({ id, contentHash, realPath }: TextSnapshot) =>
+    request<{ backup: string }>('/api/prompts/delete', {
+      id,
+      expectedContentHash: contentHash,
+      expectedRealPath: realPath,
+    }),
 };

@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 vi.mock('./wsServer.js', () => ({ broadcast: vi.fn() }));
 
@@ -40,6 +40,25 @@ async function watch(): Promise<string> {
 
 describe('text watcher', () => {
   afterEach(stopTextWatcher);
+
+  it('notices prompts and commands in folders that did not exist at the start', async () => {
+    const project = await watch();
+    const files = [
+      join(project, '.aidit/prompts/a.md'),
+      join(project, '.claude/commands/git/b.md'),
+      join(project, '.gemini/commands/c.toml'),
+      join(realpathSync(process.env.HOME as string), '.gemini/commands/d.toml'),
+      join(realpathSync(process.env.HOME as string), '.claude/commands/e.md'),
+    ];
+    for (const file of files) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(join(dirname(file), 'other.json'), '{}');
+      writeFileSync(file, 'x');
+    }
+    writeFileSync(join(project, '.claude/settings.json'), '{}');
+    writeFileSync(join(process.env.HOME as string, '.claude/history.jsonl'), 'x');
+    await vi.waitFor(() => expect([...new Set(seen())].sort()).toEqual([...files].sort()), 5000);
+  });
 
   it('announces instruction files being added, replaced and removed, and nothing else', async () => {
     const project = await watch();

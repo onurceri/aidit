@@ -1,7 +1,9 @@
 import type { Request, Response, Router } from 'express';
 import { existsSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import {
   SkillWriteConflictError,
+  deleteTextFile,
   listSkillBackups,
   readSkillBackupContent,
   readSkillSnapshot,
@@ -10,7 +12,7 @@ import {
 } from '../writer/skillsWriter.js';
 import { missingFolders, recordCreation } from '../writer/undoCreate.js';
 
-const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_TEXT_BYTES = 1024 * 1024;
 
 /** A file a route has authorised. Read and write `realPath`; `path` may be a link to it. */
 export interface TextTarget {
@@ -26,6 +28,10 @@ export interface TextFileOptions {
   validate?: (content: string, id: string) => string | null;
   /** Rejects a write to an existing file that aidit can only show. Returns the reason. */
   readOnlyReason?: (content: string, id: string) => string | null;
+  /** Extra facts about the content, sent along with it. */
+  details?: (content: string, id: string) => object;
+  /** Files that may be deleted. None by default. */
+  canDelete?: (id: string) => boolean;
 }
 
 class RequestError extends Error {
@@ -100,16 +106,12 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
       content: snapshot.content,
       contentHash: snapshot.contentHash,
       lastModified: snapshot.lastModified,
+      ...(options.details ? { details: options.details(snapshot.content, id) } : {}),
     };
   };
 
-  const write = (
-    id: string,
-    target: TextTarget,
-    content: string,
-    body: Record<string, unknown>,
-    restoring = false,
-  ) => {
+  /** Checks what every change needs, before anything is touched. */
+  const assertAllowed = (target: TextTarget, body: Record<string, unknown>): void => {
     if (target.requiresGlobalConfirm && body.confirmGlobal !== true) {
       throw new RequestError(
         403,
@@ -125,6 +127,16 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
         'The file now resolves to a different location. Nothing was written',
       );
     }
+  };
+
+  const write = (
+    id: string,
+    target: TextTarget,
+    content: string,
+    body: Record<string, unknown>,
+    restoring = false,
+  ) => {
+    assertAllowed(target, body);
     if (Buffer.byteLength(content) > MAX_TEXT_BYTES) {
       throw new RequestError(413, 'too_large', 'The text is larger than 1 MB');
     }
@@ -188,6 +200,27 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
       return write(id, target, body.content, body);
     }),
   );
+
+  if (options.canDelete) {
+    const { canDelete } = options;
+    router.post(
+      '/delete',
+      handle((req) => {
+        const body = req.body as Record<string, unknown>;
+        const { id, target } = authorize(body.id);
+        if (!canDelete(id)) {
+          throw new RequestError(403, 'unsupported', 'aidit does not delete this kind of file');
+        }
+        assertAllowed(target, body);
+        const { expectedContentHash } = conflictTokens(body);
+        if (typeof expectedContentHash !== 'string') {
+          throw new RequestError(400, 'invalid_body', '"expectedContentHash" is required');
+        }
+        const backupPath = deleteTextFile(target.path, target.realPath, expectedContentHash);
+        return { id, path: target.path, backup: basename(backupPath) };
+      }),
+    );
+  }
 
   router.get(
     '/backups',

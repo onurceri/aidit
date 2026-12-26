@@ -359,6 +359,13 @@ export function SkillEditor({
           value={content}
           theme={editorTheme}
           onChange={(value) => setContent(value ?? '')}
+          onMount={(instance) => {
+            // A file that does not exist yet may start with a title. Typing goes below it.
+            if (expectedContentHash !== null) return;
+            const end = instance.getModel()?.getFullModelRange().getEndPosition();
+            if (end) instance.setPosition(end);
+            instance.focus();
+          }}
           options={{
             fontSize: 13,
             lineNumbers: 'off',

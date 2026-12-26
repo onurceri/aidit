@@ -1,6 +1,6 @@
 import chokidar from 'chokidar';
 import { homedir } from 'node:os';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, extname, join, relative, sep } from 'node:path';
 import {
   MAX_DEPTH,
   instructionsWorkspace,
@@ -9,17 +9,41 @@ import {
 } from '../instructions/discover.js';
 import { PROJECT_FILE_NAMES, globalLocations } from '../instructions/locations.js';
 import { canonicalizePath } from '../canonicalPath.js';
+import { COMMAND_EXTENSIONS, commandRoots } from '../prompts/commands.js';
+import { libraryRoots } from '../prompts/library.js';
+import { isInside } from '../writer/skillAccess.js';
 import { broadcast } from './wsServer.js';
 
-/** Watches text files outside the path registry, such as AGENTS.md. */
+/** Watches text files outside the path registry: instructions, prompts and commands. */
 let watcher: chokidar.FSWatcher | null = null;
 /** Real files behind links. Their names and folders would otherwise be ignored. */
 const linkTargets = new Set<string>();
 
+/** Folders where every file with one extension counts, inside the project or not. */
+let textFolders: { path: string; extension: string }[] = [];
+
+function promptFolders(): { path: string; extension: string }[] {
+  return [
+    ...Object.values(libraryRoots()).map((path) => ({ path, extension: '.md' })),
+    ...commandRoots().map(({ tool, realRoot }) => ({
+      path: realRoot,
+      extension: COMMAND_EXTENSIONS[tool],
+    })),
+  ];
+}
+
 function isIgnored(workspaceDir: string, path: string, isFile: boolean | undefined): boolean {
   if (linkTargets.has(path)) return false;
+  const folder = textFolders.find((item) => isInside(path, item.path));
+  if (folder) {
+    const inner = relative(folder.path, path).split(sep);
+    if (inner.some((name) => name.startsWith('.'))) return true;
+    return isFile === true && extname(path) !== folder.extension;
+  }
+  // The way down to a folder that may not exist yet.
+  if (!isFile && textFolders.some((item) => isInside(item.path, path))) return false;
   const rel = relative(workspaceDir, path);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`)) return false;
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`)) return rel !== '';
   const parts = rel.split(sep);
   if (parts[0] === '.claude' && (parts.length === 1 || rel === join('.claude', 'CLAUDE.md'))) {
     return false;
@@ -37,7 +61,9 @@ export function startTextWatcher(): chokidar.FSWatcher {
     join(home, relative(homedir(), location.absolutePath)),
   );
 
-  watcher = chokidar.watch([workspaceDir, ...globalFiles], {
+  textFolders = promptFolders();
+
+  watcher = chokidar.watch([workspaceDir, ...globalFiles, ...textFolders.map((f) => f.path)], {
     persistent: true,
     ignoreInitial: true,
     followSymlinks: false,

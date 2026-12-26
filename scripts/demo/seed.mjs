@@ -7,6 +7,7 @@
 // Produces <dir>/home (use as HOME) and three projects under <dir>/home/projects (use one as cwd):
 //   acme-web           MCP servers and a skill
 //   empty              nothing at all
+//   prompts-lab        prompts and slash commands of two tools, some not portable
 //   instructions-lab   AGENTS.md and CLAUDE.md at several levels, a shared link, two MCP formats
 // Every token below is a placeholder.
 
@@ -358,5 +359,34 @@ args = ["-y", "search-mcp"]
 SEARCH_REGION = "eu"
 `,
 );
+
+// ── Project: ~/projects/prompts-lab ──────────────────────────────────────
+const prompts = join(home, 'projects', 'prompts-lab');
+write(
+  prompts,
+  '.aidit/prompts/branch-review.md',
+  `---\ntitle: "Branch review"\n---\n\nReview {{branch}} for {{focus}}. Name {{branch}} in the result.\n`,
+);
+write(
+  prompts,
+  '.claude/commands/aidit-review.md',
+  `---\ndescription: Review one topic\nargument-hint: [topic]\n---\n\nReview $ARGUMENTS\n`,
+);
+write(
+  prompts,
+  '.claude/commands/git/status.md',
+  `---\ndescription: Explain the working tree\nallowed-tools: Bash(git status *)\n---\n\nExplain: !\`git status --short\`\n`,
+);
+write(
+  prompts,
+  '.gemini/commands/git/commit.toml',
+  `# Team convention: one line, present tense
+description = "Write a commit message"
+prompt = """
+Write a commit message for this change: {{args}}
+"""
+`,
+);
+skill(prompts, '.claude/skills', 'changelog', 'Update it.', `# Changelog\n\nAdd one line.`);
 
 console.log(JSON.stringify({ home, project }));
