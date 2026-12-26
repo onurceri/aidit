@@ -64,6 +64,16 @@ const PLACEHOLDER_RE =
 const SENSITIVE_PARAM_RE =
   /(?:^|[-_.])(token|secret|key|apikey|password|passwd|pwd|auth|authorization|signature|sig|credential|cookie)(?:$|[-_.])/i;
 
+/**
+ * Names that usually hold a key. Same rules as `isSensitiveKey` in the frontend's
+ * `lib/profile.ts`, which the Security tab uses; change both together.
+ */
+const KEY_NAME_RES = [
+  /(token|secret|passw(or)?d|passwd|passphrase|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|authorization)/i,
+  /(^|[_\-.])auth($|[_\-.])/i,
+  /(^|[_\-.])(key|pat|bearer|session)($|[_\-.](?!(path|file|dir)$))/i,
+];
+
 function findEnvRefs(value: string): string[] {
   const refs: string[] = [];
   ENV_REF_RE.lastIndex = 0;
@@ -235,10 +245,11 @@ function envCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
     return false;
   };
 
+  const blank: string[] = [];
   for (const [key, rawValue] of Object.entries(serverEnv)) {
     const value = rawValue.trim();
     if (!value) {
-      addMissing(key, `${key}: env value is empty`);
+      blank.push(key);
       continue;
     }
     if (PLACEHOLDER_RE.test(value)) {
@@ -264,28 +275,55 @@ function envCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
     scanField(`headers.${key}`, value);
   }
 
-  if (missing.size === 0) {
-    const hasAny =
-      Object.keys(serverEnv).length > 0 ||
-      findEnvRefs(server.command ?? '').length > 0 ||
-      server.args.some((a) => findEnvRefs(a).length > 0) ||
-      findEnvRefs(server.url ?? '').length > 0 ||
-      Object.values(server.headers).some((v) => findEnvRefs(v).length > 0);
+  // An empty value can be deliberate, so it is only a warning when the name suggests a key.
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  const empty = blank.filter((name) => !missing.has(name)).sort(byName);
+  const emptyKeys = empty.filter((name) => KEY_NAME_RES.some((re) => re.test(name)));
+  const emptyDetails = empty.map((name) =>
+    emptyKeys.includes(name) ? `${name}: empty, may have been forgotten` : `${name}: left empty`,
+  );
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+  if (missing.size > 0) {
+    const names = [...missing.keys()].sort(byName);
     return {
       id: 'env',
-      status: hasAny ? 'ok' : 'skipped',
-      message: hasAny
-        ? 'All referenced environment variables are available'
-        : 'No environment variables required',
+      status: 'error',
+      message: count(names.length, 'missing environment variable'),
+      details: [...names.map((name) => missing.get(name) ?? name), ...emptyDetails],
     };
   }
 
-  const names = [...missing.keys()].sort((a, b) => a.localeCompare(b));
+  if (emptyKeys.length > 0) {
+    return {
+      id: 'env',
+      status: 'warn',
+      message: `${count(emptyKeys.length, 'key')} left empty, possibly forgotten`,
+      details: emptyDetails,
+    };
+  }
+
+  if (empty.length > 0) {
+    return {
+      id: 'env',
+      status: 'skipped',
+      message: `${count(empty.length, 'variable')} left empty`,
+      details: emptyDetails,
+    };
+  }
+
+  const hasAny =
+    Object.keys(serverEnv).length > 0 ||
+    findEnvRefs(server.command ?? '').length > 0 ||
+    server.args.some((a) => findEnvRefs(a).length > 0) ||
+    findEnvRefs(server.url ?? '').length > 0 ||
+    Object.values(server.headers).some((v) => findEnvRefs(v).length > 0);
   return {
     id: 'env',
-    status: 'error',
-    message: `${names.length} missing environment variable${names.length === 1 ? '' : 's'}`,
-    details: names.map((name) => missing.get(name) ?? name),
+    status: hasAny ? 'ok' : 'skipped',
+    message: hasAny
+      ? 'All referenced environment variables are available'
+      : 'No environment variables required',
   };
 }
 

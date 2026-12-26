@@ -85,6 +85,33 @@ describe('checkServerReadiness command checks', () => {
 });
 
 describe('checkServerReadiness env checks', () => {
+  it('treats an empty value as information, and as a warning when the name suggests a key', () => {
+    const check = (env: Record<string, string>, args: string[] = []) => {
+      const result = checkServerReadiness(server({ command: '/usr/bin/node', args, env }), {
+        env: {},
+        probeFile: () => 'executable',
+      });
+      return { status: result.status, env: result.checks.find((c) => c.id === 'env') };
+    };
+
+    const plain = check({ USE_CASE_BROWSER: '', KEY_PATH: '  ' });
+    expect(plain.status).toBe('ok');
+    expect(plain.env?.status).toBe('skipped');
+    expect(plain.env?.message).toBe('2 variables left empty');
+
+    const key = check({ API_KEY: '', USE_CASE_BROWSER: '' });
+    expect(key.status).toBe('warn');
+    expect(key.env?.message).toBe('1 key left empty, possibly forgotten');
+    expect(key.env?.details).toEqual([
+      'API_KEY: empty, may have been forgotten',
+      'USE_CASE_BROWSER: left empty',
+    ]);
+
+    const referenced = check({ MODE: '' }, ['$MODE']);
+    expect(referenced.status).toBe('error');
+    expect(referenced.env?.details).toEqual(['MODE: referenced by args[0]']);
+  });
+
   it('reports empty and placeholder env values without echoing other values', () => {
     const result = checkServerReadiness(
       server({
