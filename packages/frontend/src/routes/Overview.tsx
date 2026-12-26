@@ -86,7 +86,7 @@ function AgentTile({ agent }: { agent: AgentResult }) {
   return (
     <Link
       to={target}
-      className="card card-hover group flex flex-col gap-3 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-fg"
+      className="card card-hover group flex flex-col gap-3 p-4 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-fg"
     >
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-md border border-border bg-surface-2 flex items-center justify-center flex-shrink-0">
@@ -272,7 +272,7 @@ export function Overview() {
 
       {scanResult ? (
         <>
-          <div className="section-label !px-0 !pt-0 mb-2">
+          <div className="section-label px-0! pt-0! mb-2">
             <span>Detected · {found.length}</span>
           </div>
           {found.length > 0 ? (
@@ -296,7 +296,7 @@ export function Overview() {
               <button
                 type="button"
                 onClick={() => setShowMissing((v) => !v)}
-                className="section-label !px-0 w-full hover:text-fg-2 transition-colors"
+                className="section-label px-0! w-full hover:text-fg-2 transition-colors"
                 aria-expanded={missingOpen}
               >
                 <span className="flex items-center gap-1">

@@ -22,7 +22,7 @@ export function CopyDialog({ pendingCopy, busy, onConfirm, onCancel }: CopyDialo
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/40 backdrop-blur-xs"
         onClick={onCancel}
         aria-hidden
       />

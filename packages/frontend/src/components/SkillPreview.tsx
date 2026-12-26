@@ -78,7 +78,7 @@ export function SkillPreview({
 
   return (
     <div className="flex flex-col min-h-full">
-      <div className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur-sm px-6 pt-5 pb-3">
+      <div className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur-xs px-6 pt-5 pb-3">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">

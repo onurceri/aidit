@@ -75,7 +75,7 @@ export function Dialog({
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center ${overlayClassName}`}>
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50 backdrop-blur-xs"
         onClick={() => stateRef.current.onClose()}
         aria-hidden
       />
@@ -85,7 +85,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className={`relative w-full bg-surface border border-border rounded-md shadow-md flex flex-col overflow-hidden focus:outline-none ${className}`}
+        className={`relative w-full bg-surface border border-border rounded-md shadow-md flex flex-col overflow-hidden focus:outline-hidden ${className}`}
       >
         {children}
       </div>

@@ -45,7 +45,7 @@ export function TargetHeader({
   };
 
   return (
-    <div className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur-sm">
+    <div className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur-xs">
       <div className="px-6 pt-5 pb-4 flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-9 h-9 rounded-md border border-border bg-surface-2 flex items-center justify-center flex-shrink-0">

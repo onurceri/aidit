@@ -239,7 +239,7 @@ export function ConfigHistory({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -315,7 +315,7 @@ export function ConfigHistory({
                   return (
                     <li
                       key={entry.id}
-                      className="relative pl-6 before:absolute before:left-[7px] before:top-2.5 before:bottom-[-0.75rem] before:w-px before:bg-border last:before:hidden"
+                      className="relative pl-6 before:absolute before:left-[7px] before:top-2.5 before:-bottom-3 before:w-px before:bg-border last:before:hidden"
                     >
                       <span
                         className={`absolute left-1 top-2 w-2.5 h-2.5 rounded-full border-2 ${
