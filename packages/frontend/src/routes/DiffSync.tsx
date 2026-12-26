@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { useScan } from '../hooks/useScan';
 import { useServerCopy, type PendingCopy, type PendingSync } from '../hooks/useServerCopy';
-import { ConfirmModal } from '../components/ConfirmModal';
+import { ExposureNotice } from '../components/ExposureNotice';
+import { ConfirmApplyModal } from '../components/tools/ConfirmApplyModal';
 import { CompareSection } from '../components/diff/CompareSection';
 import { CopyDialog } from '../components/diff/CopyDialog';
 import { DifferentRow } from '../components/diff/DifferentRow';
@@ -24,6 +25,7 @@ import {
   getCopyLosses,
   groupCompared,
   shortNames,
+  unavailableAgents,
   type ComparedServer,
 } from '../lib/compare';
 import { displayPath } from '../lib/paths';
@@ -103,10 +105,11 @@ export function DiffSync() {
       setPendingCopy({
         serverName: row.name,
         server,
-        existing: row[to],
         fromConfig: sides[from].config,
         toConfig: sides[to].config,
+        fromLabel: `${sides[from].owner} · ${sides[from].scopeLabel}`,
         toLabel: names[to],
+        toOwner: `${sides[to].owner} · ${sides[to].scopeLabel}`,
         losses: getCopyLosses(server, sides[to].config),
       });
     };
@@ -212,6 +215,7 @@ export function DiffSync() {
       <div className="space-y-8">
         <FileSelectors
           fileOptions={fileOptions}
+          unavailable={unavailableAgents(scanResult)}
           leftKey={leftKey}
           rightKey={rightKey}
           onChange={(nextLeft, nextRight) => {
@@ -223,27 +227,35 @@ export function DiffSync() {
       </div>
 
       {pendingSync ? (
-        <ConfirmModal
+        <ConfirmApplyModal
           open
           title={`Copy ${count} servers to ${pendingSync.toLabel}?`}
           description={`${pendingSync.names.join(', ')} will be added to ${displayPath(pendingSync.toConfig.absolutePath)}. A backup is kept.`}
           confirmLabel={`Copy ${count} servers`}
-          variant="default"
           onConfirm={() => {
             setPendingSync(null);
             void syncAll(pendingSync);
           }}
           onCancel={() => setPendingSync(null)}
-        />
+        >
+          <ExposureNotice
+            copies={pendingSync.fromConfig.mcpServers
+              .filter((server) => pendingSync.names.includes(server.name))
+              .map((server) => ({
+                server,
+                target: displayPath(pendingSync.toConfig.absolutePath),
+              }))}
+          />
+        </ConfirmApplyModal>
       ) : null}
 
       {pendingCopy ? (
         <CopyDialog
           pendingCopy={pendingCopy}
           busy={copyingServer !== null}
-          onConfirm={() => {
+          onConfirm={(name) => {
             setPendingCopy(null);
-            void copy(pendingCopy);
+            void copy(pendingCopy, name);
           }}
           onCancel={() => setPendingCopy(null)}
         />

@@ -23,7 +23,8 @@ describe('watcher reinitialization', () => {
       'registry:updated',
       'scan:full',
     ]);
-    expect(watch).toHaveBeenCalledTimes(1);
-    expect(watch.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
+    // One watcher for the registry paths and one for instruction files.
+    expect(watch).toHaveBeenCalledTimes(2);
+    expect(watch.mock.invocationCallOrder[1]).toBeLessThan(send.mock.invocationCallOrder[0]!);
   });
 });

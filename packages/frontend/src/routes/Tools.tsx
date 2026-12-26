@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Activity, FileJson, Layers, Loader, Rocket, AlertTriangle } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Activity, FileJson, KeyRound, Layers, Loader, Rocket, AlertTriangle } from 'lucide-react';
 import { Page, EmptyState } from '../components/Layout';
 import { useScan } from '../hooks/useScan';
 import { getTargetConfigs, diagnosticId, type TargetConfig } from '../lib/targetConfigs';
@@ -8,15 +9,17 @@ import { runReadinessDiagnostics } from '../lib/diagnosticsApi';
 import { OnboardingPanel } from '../components/tools/OnboardingPanel';
 import { DiagnosticsPanel } from '../components/tools/DiagnosticsPanel';
 import { TemplatesPanel } from '../components/tools/TemplatesPanel';
+import { SecurityPanel } from '../components/tools/SecurityPanel';
 import { ProfilesPanel } from '../components/tools/ProfilesPanel';
 
-type ToolsTab = 'onboarding' | 'diagnostics' | 'templates' | 'profiles';
+type ToolsTab = 'onboarding' | 'diagnostics' | 'templates' | 'profiles' | 'security';
 
 const TABS: { id: ToolsTab; label: string; icon: typeof Activity }[] = [
   { id: 'onboarding', label: 'Onboarding', icon: Rocket },
   { id: 'diagnostics', label: 'Diagnostics', icon: Activity },
   { id: 'templates', label: 'Templates & bulk', icon: Layers },
   { id: 'profiles', label: 'Profiles', icon: FileJson },
+  { id: 'security', label: 'Security', icon: KeyRound },
 ];
 
 function buildDiagnosticPayload(configs: TargetConfig[]): DiagnosticServerPayload[] {
@@ -41,7 +44,9 @@ function buildDiagnosticPayload(configs: TargetConfig[]): DiagnosticServerPayloa
 
 export function Tools() {
   const { scanResult, loading, error } = useScan();
-  const [tab, setTab] = useState<ToolsTab>('onboarding');
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find((item) => item.id === params.get('tab'))?.id ?? 'onboarding';
+  const setTab = (next: ToolsTab) => setParams({ tab: next }, { replace: true });
   const [report, setReport] = useState<ReadinessReport | null>(null);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
@@ -71,7 +76,8 @@ export function Tools() {
     }
   }, [configs]);
 
-  const description = 'Local diagnostics, guided setup, MCP templates and portable profiles';
+  const description =
+    'Local diagnostics, guided setup, MCP templates, portable profiles and exposed keys';
   const writableCount = configs.filter((config) => config.canAddServers).length;
 
   return (
@@ -130,6 +136,7 @@ export function Tools() {
             />
           ) : null}
           {tab === 'templates' ? <TemplatesPanel configs={configs} /> : null}
+          {tab === 'security' ? <SecurityPanel scanResult={scanResult} /> : null}
           {tab === 'profiles' ? <ProfilesPanel configs={configs} /> : null}
         </div>
       )}

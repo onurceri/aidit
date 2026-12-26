@@ -11,6 +11,7 @@ import {
   claudeLocalVirtualId,
   continueFileVirtualId,
 } from '../scanner/virtualConfigs.js';
+import { startTextWatcher, stopTextWatcher } from './textWatcher.js';
 import { getWorkspaceDir } from '../workspace.js';
 
 type DirEntry = { prefix: string; pathEntryId: string };
@@ -236,6 +237,7 @@ export function initializeWatcher(): void {
   }
 
   watcher = createWatcher(watchPaths);
+  startTextWatcher();
 }
 
 async function performReinitialize(): Promise<void> {
@@ -243,6 +245,7 @@ async function performReinitialize(): Promise<void> {
     await watcher.close();
     watcher = null;
   }
+  await stopTextWatcher();
 
   const entries = getEnabledPaths();
   buildLookups(entries);
@@ -251,7 +254,11 @@ async function performReinitialize(): Promise<void> {
   if (watcherInitialized) {
     const watchPaths = resolveWatchPaths(entries);
     watcher = createWatcher(watchPaths);
-    if (watchPaths.length > 0) await whenReady(watcher);
+    const textWatcher = startTextWatcher();
+    await Promise.all([
+      watchPaths.length > 0 ? whenReady(watcher) : undefined,
+      whenReady(textWatcher),
+    ]);
   }
 
   broadcast({
@@ -284,6 +291,7 @@ export function reinitializeWatcher(): Promise<void> {
 export async function closeWatcher(): Promise<void> {
   watcherInitialized = false;
   await reinitChain.catch(() => {});
+  await stopTextWatcher();
   if (watcher) {
     await watcher.close();
     watcher = null;

@@ -25,6 +25,14 @@ export function targetConfigKey(pathEntryId: string, absolutePath: string): stri
   return `${pathEntryId}::${absolutePath}`;
 }
 
+/** Version of a config as scanned; undefined when it was not part of the scan. */
+export function findLastModified(scanResult: ScanResult, pathEntryId: string): string | undefined {
+  return [
+    ...scanResult.agents.flatMap((agent) => agent.configs),
+    ...scanResult.projectConfigs,
+  ].find((config) => config.pathEntryId === pathEntryId)?.lastModified;
+}
+
 export function getTargetConfigs(scanResult: ScanResult | null): TargetConfig[] {
   if (!scanResult) return [];
   const out: TargetConfig[] = [];

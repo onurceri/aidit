@@ -217,7 +217,12 @@ export function planFolderCopy(input: {
 
 export function summarizePlan(plan: FolderCopyPlan) {
   return {
-    files: plan.files.map((f) => ({ path: f.path, size: f.data.length, exists: f.exists })),
+    files: plan.files.map((f) => ({
+      path: f.path,
+      size: f.data.length,
+      exists: f.exists,
+      unchanged: isUnchanged(f),
+    })),
     skipped: plan.skipped,
     totalBytes: plan.totalBytes,
   };

@@ -2,6 +2,7 @@ export const RESCAN_EVENTS = [
   'config:changed',
   'config:added',
   'config:removed',
+  'text:changed',
   'scan:full',
   'registry:updated',
 ] as const;

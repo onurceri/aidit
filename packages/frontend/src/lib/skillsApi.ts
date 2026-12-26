@@ -22,7 +22,7 @@ export class SkillApiError extends Error {
   }
 }
 
-async function request<T>(url: string, body?: object): Promise<T> {
+export async function request<T>(url: string, body?: object): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers();
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -56,6 +56,7 @@ export interface SkillFileSnapshot {
   contentHash: string;
   realPath?: string;
   requiresGlobalConfirm?: boolean;
+  undoId?: string | null;
 }
 
 export interface SkillBackup {
@@ -97,6 +98,7 @@ export interface CopyPreview {
 export interface CopyResult {
   path: string;
   destination: { scope: SkillScope };
+  undoId?: string | null;
   skipped?: SkippedEntry[];
 }
 
@@ -104,10 +106,13 @@ const fileQuery = (path: string) => `path=${encodeURIComponent(path)}`;
 
 export const listSkills = () => request<SkillsData>('/api/skills');
 
-export async function listDestinations(): Promise<SkillDestination[]> {
-  const result = await request<{ destinations: SkillDestination[] }>('/api/skills/destinations');
-  return result.destinations;
+export interface SkillDestinations {
+  destinations: SkillDestination[];
+  /** Names of the tools without a registered skills folder. */
+  unavailable: string[];
 }
+
+export const listDestinations = () => request<SkillDestinations>('/api/skills/destinations');
 
 export const getSkillFile = (path: string) =>
   request<SkillFileSnapshot>(`/api/skills/file?${fileQuery(path)}`);
@@ -131,6 +136,19 @@ export async function getSkillBackup(path: string, filename: string): Promise<st
 
 export const restoreSkillBackup = (path: string, filename: string, tokens: SkillWriteTokens) =>
   request<SkillFileSnapshot>('/api/skills/restore', { path, filename, ...tokens });
+
+/** How the editor reaches the backups of one kind of file. */
+export interface BackupsApi {
+  listBackups: (key: string) => Promise<SkillBackup[]>;
+  readBackup: (key: string, filename: string) => Promise<string>;
+  restore: (key: string, filename: string, tokens: SkillWriteTokens) => Promise<SkillFileSnapshot>;
+}
+
+export const skillBackupsApi: BackupsApi = {
+  listBackups: listSkillBackups,
+  readBackup: getSkillBackup,
+  restore: restoreSkillBackup,
+};
 
 /** Writes nothing, so it always asks to see global destinations too. */
 export const previewSkillCopy = (copy: CopyRequest) =>

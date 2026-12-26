@@ -9,6 +9,21 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
 
+### Added
+
+- **Instructions** page for `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `CLAUDE.local.md` in the selected project, and the global files of Claude Code and Codex. It shows where each file really is, which tools read it according to their documentation, and updates live.
+- Instruction files can be edited, compared side by side, copied to another file, created in documented places and restored from backups. Global files ask for confirmation.
+- **Prompts** page with a library of Markdown prompts, global or per project. Fill in `{{variables}}` and copy the result. The values are not saved.
+- The slash commands of Claude Code and Gemini CLI, with the name that starts each one, where it comes from and which one is used when names clash. Command files can be edited in place.
+- Commands with plain text and one argument can be converted between Claude Code and Gemini CLI. Anything that can't be carried over, such as shell commands or tool permissions, blocks the conversion with a reason.
+- **Tools → Security** lists MCP env values, headers and URL parameters that may hold a key in plain text. It shows names and places, never values, and does not test or send anything.
+- Copying MCP servers names the fields that may hold a plain text key, and the file they would go to.
+- `secret://` references are recognised in MCP settings and never counted as plain text keys. Compare, copy and profile export keep them unchanged, and aidit says that they are not verified and need support in the target tool. aidit never looks them up.
+- A new skill or text file can be undone right after it was created, as long as nobody edited it.
+- Copying an MCP server can give it another name in the destination.
+- Copy dialogs list the tools and files that can't be a destination, with the reason, and say whether a copy is direct or converted.
+- The skill copy preview shows a diff, which files are already the same, and settings that another tool may ignore.
+
 ### Changed
 
 - The dashboard now needs a browser from 2023 or later: Chrome 111, Safari 16.4 or Firefox 128.
@@ -16,6 +31,11 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ### Fixed
 
+- Previews and the compare page also cover keys inside arguments, URLs and ordinary fields.
+- Restoring a config from a backup or the history is refused if the file changed since it was loaded.
+- "Overwrite with mine" replaces only the version the conflict showed, not a still newer one.
+- A skill can no longer be written to another project than the selected one through the API.
+- Compare & sync warns about settings it does not copy, such as OAuth or timeouts.
 - The raw editor and the history view no longer underline comments and trailing commas in JSONC files as errors.
 - Opening a second editor no longer fills the browser console with Monaco `UNKNOWN service` errors.
 - Adding a server under a name that is already used is refused instead of silently replacing that server.

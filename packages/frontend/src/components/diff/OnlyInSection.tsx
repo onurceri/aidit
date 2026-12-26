@@ -1,6 +1,7 @@
 import { ArrowRight, Loader } from 'lucide-react';
 import {
   canCopyServerToConfig,
+  copyBlockReason,
   getCopyLosses,
   type ComparedServer,
   type FileOption,
@@ -75,7 +76,7 @@ export function OnlyInSection({
           error={errors.get(row.name)}
           note={
             !canCopy
-              ? `Can't be copied: ${toName} doesn't support this kind of entry.`
+              ? `Can't be copied: ${copyBlockReason(to.config, server) ?? 'unsupported'}.`
               : losses.length > 0
                 ? `Copying loses: ${losses.join(', ')}`
                 : undefined

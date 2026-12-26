@@ -347,3 +347,13 @@ export function safeWriteSkillFile(
     backupPath,
   };
 }
+
+/** Deletes a file that is still the version the user saw. Returns the backup kept of it. */
+export function deleteTextFile(path: string, realPath: string, expectedHash: string): string {
+  assertSamePhysicalTarget(path, realPath);
+  assertNoSkillConflict(readSkillSnapshot(realPath), { expectedContentHash: expectedHash });
+  const backupPath = createBackupForFile(realPath, readFileSync(realPath));
+  unlinkSync(realPath);
+  pruneSkillBackups(realPath);
+  return backupPath;
+}

@@ -298,6 +298,7 @@ export function McpConfig() {
           pathEntryId={config.pathEntryId}
           configLabel={label}
           language={EDITOR_LANGUAGE[config.format]}
+          lastModified={config.lastModified}
           onClose={() => setShowHistory(false)}
           onRestoreComplete={() => {
             editor.clearConflict();

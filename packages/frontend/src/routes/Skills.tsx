@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, BookOpen, Loader, RefreshCw } from 'lucide-react';
 import type { SkillFile } from '../api/client';
 import { Page, SplitView, EmptyState } from '../components/Layout';
@@ -8,6 +9,7 @@ import { SkillEditor } from '../components/SkillEditor';
 import { SkillList } from '../components/skills/SkillList';
 import { CopySkillDialog } from '../components/skills/CopySkillDialog';
 import { useSkillsData } from '../components/skills/useSkillsData';
+import { useOfferUndo } from '../context/UndoContext';
 import { useToast } from '../context/ToastContext';
 import { getSkillFile, writeSkill, type SkillWriteTokens } from '../lib/skillsApi';
 import {
@@ -37,7 +39,8 @@ interface EditorSession {
 }
 
 export function Skills() {
-  const { data, destinations, error, loading, load, loadDestinations } = useSkillsData();
+  const { data, destinations, unavailable, error, loading, load, loadDestinations } =
+    useSkillsData();
   const [scope, setScope] = useState<SkillScope>('global');
   const [query, setQuery] = useState('');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -51,8 +54,12 @@ export function Skills() {
     null,
   );
   const didInitScope = useRef(false);
+  /** Other pages link to one skill with `?path=`. */
+  const [params] = useSearchParams();
+  const linkedPath = params.get('path');
   const previousData = useRef<SkillsData | null>(null);
   const { addToast } = useToast();
+  const offerUndo = useOfferUndo();
 
   const groups = useMemo(
     () => (scope === 'global' ? data?.global : data?.project) ?? [],
@@ -89,8 +96,16 @@ export function Skills() {
   useEffect(() => {
     if (!data || didInitScope.current) return;
     didInitScope.current = true;
+    const linkedScope = (['global', 'project'] as const).find((name) =>
+      data[name].some((group) => group.skills.some((s) => s.absolutePath === linkedPath)),
+    );
+    if (linkedScope) {
+      setScope(linkedScope);
+      setSelectedPath(linkedPath);
+      return;
+    }
     if (data.global.length === 0 && data.project.length > 0) setScope('project');
-  }, [data]);
+  }, [data, linkedPath]);
 
   // Must run before the auto-select effect below, so its choice wins.
   useEffect(() => {
@@ -157,8 +172,8 @@ export function Skills() {
     );
   };
 
-  const afterWrite = async (message: string) => {
-    addToast('success', message);
+  const afterWrite = async (message: string, undoId?: string | null, path = '') => {
+    offerUndo(message, undoId, path);
     setPreviewRevision((n) => n + 1);
     await load();
   };
@@ -175,7 +190,7 @@ export function Skills() {
     if (!newSkillGroup) throw new Error('No folder selected');
     const path = newSkillPath(newSkillGroup.absolutePath, name);
     const result = await writeSkill(path, content, tokens);
-    await afterWrite('Skill created');
+    await afterWrite('Skill created', result.undoId, path);
     setNewSkillGroup(null);
     setNewSkillDirty(false);
     setSelectedPath(path);
@@ -327,6 +342,7 @@ export function Skills() {
           skill={copySource.skill}
           sourceDir={copySource.sourceDir}
           destinations={destinations}
+          unavailable={unavailable}
           data={data}
           onClose={() => setCopySource(null)}
           onCopied={async (result) => {

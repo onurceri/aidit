@@ -28,8 +28,9 @@ export function entryBase(entry: ResolvedPathEntry): string {
  * lexically inside one of them and its symlink-resolved target is inside any of
  * them, so links between skills directories work and links out of them do not.
  */
-export function createSkillAccess(entries: ResolvedPathEntry[], workspaceDir?: string) {
-  const workspace = canonicalizePath(workspaceDir || getWorkspaceDir());
+export function createSkillAccess(entries: ResolvedPathEntry[]) {
+  // Always the selected workspace: a request must not be able to name its own.
+  const workspace = canonicalizePath(getWorkspaceDir());
   const dirs = entries
     .filter((entry) => entry.type === 'skills-dir')
     .map((entry) => ({

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader } from 'lucide-react';
 import {
-  canCopyServerToConfig,
+  copyBlockReason,
   differingFields,
   getCopyLosses,
   type ComparedServer,
@@ -39,12 +39,16 @@ export function DifferentRow({
   if (!row.left || !row.right) return null;
 
   const Chevron = open ? ChevronDown : ChevronRight;
-  const overwrites = [
+  const directions = [
     { from: 'left' as const, server: row.left, to: right, toName: rightName, fromName: leftName },
     { from: 'right' as const, server: row.right, to: left, toName: leftName, fromName: rightName },
-  ]
-    .filter(({ server, to }) => canCopyServerToConfig(to.config, server))
-    .map((item) => ({ ...item, losses: getCopyLosses(item.server, item.to.config) }));
+  ].map((item) => ({
+    ...item,
+    blocked: copyBlockReason(item.to.config, item.server),
+    losses: getCopyLosses(item.server, item.to.config),
+  }));
+  const overwrites = directions.filter((item) => !item.blocked);
+  const blocked = directions.filter((item) => item.blocked);
   const lossy = overwrites.filter((item) => item.losses.length > 0);
 
   return (
@@ -82,6 +86,11 @@ export function DifferentRow({
             />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            {blocked.length > 0 ? (
+              <p className="mr-auto text-xs text-fg-2">
+                {blocked.map((item) => `Can't copy to ${item.toName}: ${item.blocked}`).join('. ')}
+              </p>
+            ) : null}
             {lossy.length > 0 ? (
               <p className="mr-auto text-xs text-fg-2">
                 {lossy
@@ -97,7 +106,7 @@ export function DifferentRow({
                 disabled={busy}
                 className="btn-secondary btn-sm"
               >
-                Use {fromName} version in both
+                Use {fromName} version…
               </button>
             ))}
           </div>

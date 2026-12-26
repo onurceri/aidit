@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { resolve as resolveNodePath, dirname, extname, join, basename } from 'node:path';
-import { getAgentInfo } from '../registry/agents.js';
+import { AGENTS, getAgentInfo } from '../registry/agents.js';
 import { getEnabledPaths, type ResolvedPathEntry } from '../registry/pathRegistry.js';
 import {
   isLinkedSkillPath,
@@ -29,6 +29,7 @@ import {
   type SafeSkillWriteOptions,
   type SkillBackupEntry,
 } from '../writer/skillsWriter.js';
+import { missingFolders, recordCreation } from '../writer/undoCreate.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -138,7 +139,7 @@ router.get('/', (req, res) => {
 
   const skillsDirs = enabledPaths.filter((e) => e.type === 'skills-dir');
 
-  const access = createSkillAccess(enabledPaths, cwd);
+  const access = createSkillAccess(enabledPaths);
   const global: SkillsDirResult[] = [];
   const project: SkillsDirResult[] = [];
 
@@ -182,7 +183,7 @@ router.get('/destinations', (req, res) => {
     return;
   }
 
-  const access = createSkillAccess(enabledPaths, cwd);
+  const access = createSkillAccess(enabledPaths);
   const destinations = enabledPaths
     .filter((entry) => entry.type === 'skills-dir')
     .map((entry) => ({
@@ -197,7 +198,11 @@ router.get('/destinations', (req, res) => {
       exists: existsSync(entryBase(entry)),
     }));
 
-  res.status(200).json({ destinations });
+  // Say which tools can't be chosen instead of leaving them out silently.
+  const covered = new Set(destinations.map((destination) => destination.agentId));
+  const unavailable = AGENTS.filter((agent) => !covered.has(agent.id)).map((agent) => agent.label);
+
+  res.status(200).json({ destinations, unavailable });
 });
 
 router.get('/file', (req, res) => {
@@ -217,7 +222,7 @@ router.get('/file', (req, res) => {
     return;
   }
 
-  const target = createSkillAccess(enabledPaths, cwd).resolve(resolvedRequested);
+  const target = createSkillAccess(enabledPaths).resolve(resolvedRequested);
   if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
@@ -301,7 +306,7 @@ router.post('/file', (req, res) => {
     return;
   }
 
-  const target = createSkillAccess(enabledPaths, cwd).resolve(resolvedPath);
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
   if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
@@ -334,6 +339,8 @@ router.post('/file', (req, res) => {
   }
 
   try {
+    const existed = existsSync(target.realPath);
+    const folders = existed ? [] : missingFolders([target.realPath]);
     const result = safeWriteSkillFile(resolvedPath, content, {
       ...options,
       realPath: target.realPath,
@@ -345,6 +352,7 @@ router.post('/file', (req, res) => {
       lastModified: result.lastModified,
       contentHash: result.contentHash,
       backupPath: result.backupPath,
+      undoId: existed ? null : recordCreation([result.realPath], folders),
     });
   } catch (err) {
     sendSkillError(res, err, 'write_failed');
@@ -366,7 +374,7 @@ router.get('/backups', (req, res) => {
     return;
   }
 
-  const target = createSkillAccess(enabledPaths, cwd).resolve(resolvedPath);
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
   if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
@@ -407,7 +415,7 @@ router.get('/backups/content', (req, res) => {
     return;
   }
 
-  const target = createSkillAccess(enabledPaths, cwd).resolve(resolvedPath);
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
   if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
@@ -453,7 +461,7 @@ router.post('/restore', (req, res) => {
     return;
   }
 
-  const target = createSkillAccess(enabledPaths, cwd).resolve(resolvedPath);
+  const target = createSkillAccess(enabledPaths).resolve(resolvedPath);
   if (!target) {
     res.status(403).json({
       error: 'path_not_allowed',
@@ -515,7 +523,6 @@ function resolveCopyDestination(
   body: Record<string, unknown>,
   source: SkillAccess,
   entries: ResolvedPathEntry[],
-  cwd?: string,
 ):
   | { ok: true; value: ResolvedCopyDestination }
   | { ok: false; status: number; error: string; message: string } {
@@ -566,7 +573,7 @@ function resolveCopyDestination(
     destinationPath = join(destinationDir, slug, 'SKILL.md');
   }
 
-  const target = createSkillAccess(entries, cwd).resolve(destinationPath);
+  const target = createSkillAccess(entries).resolve(destinationPath);
   if (!target) {
     return {
       ok: false,
@@ -612,7 +619,6 @@ function resolveCopyDestination(
 function validateCopySource(
   sourcePathRaw: unknown,
   entries: ResolvedPathEntry[],
-  cwd?: string,
 ):
   | {
       ok: true;
@@ -632,7 +638,7 @@ function validateCopySource(
   }
 
   const sourcePath = resolveNodePath(sourcePathRaw);
-  const target = createSkillAccess(entries, cwd).resolve(sourcePath);
+  const target = createSkillAccess(entries).resolve(sourcePath);
   if (!target) {
     return {
       ok: false,
@@ -687,7 +693,6 @@ function planAssets(
   destinationPath: string,
   content: string,
   entries: ResolvedPathEntry[],
-  cwd?: string,
 ): FolderCopyPlan {
   if (basename(source.sourcePath) !== 'SKILL.md' || basename(destinationPath) !== 'SKILL.md') {
     throw new SkillCopyError(
@@ -700,7 +705,7 @@ function planAssets(
     sourcePath: source.sourcePath,
     destinationPath,
     content,
-    access: createSkillAccess(entries, cwd),
+    access: createSkillAccess(entries),
     confirmGlobal: body.confirmGlobal === true,
   });
 }
@@ -736,13 +741,13 @@ router.post('/copy/preview', (req, res) => {
     return;
   }
 
-  const source = validateCopySource(body.sourcePath, enabledPaths, cwd);
+  const source = validateCopySource(body.sourcePath, enabledPaths);
   if (!source.ok) {
     res.status(source.status).json({ error: source.error, message: source.message });
     return;
   }
 
-  const dest = resolveCopyDestination(body, source.target, enabledPaths, cwd);
+  const dest = resolveCopyDestination(body, source.target, enabledPaths);
   if (!dest.ok) {
     res.status(dest.status).json({ error: dest.error, message: dest.message });
     return;
@@ -768,7 +773,6 @@ router.post('/copy/preview', (req, res) => {
         dest.value.destinationPath,
         source.content,
         enabledPaths,
-        cwd,
       );
       assets = summarizePlan(plan);
     } catch (err) {
@@ -816,13 +820,13 @@ router.post('/copy', (req, res) => {
     return;
   }
 
-  const source = validateCopySource(body.sourcePath, enabledPaths, cwd);
+  const source = validateCopySource(body.sourcePath, enabledPaths);
   if (!source.ok) {
     res.status(source.status).json({ error: source.error, message: source.message });
     return;
   }
 
-  const dest = resolveCopyDestination(body, source.target, enabledPaths, cwd);
+  const dest = resolveCopyDestination(body, source.target, enabledPaths);
   if (!dest.ok) {
     res.status(dest.status).json({ error: dest.error, message: dest.message });
     return;
@@ -844,7 +848,7 @@ router.post('/copy', (req, res) => {
     const { destinationPath, target } = dest.value;
     const plan =
       body.includeAssets === true
-        ? planAssets(body, source, destinationPath, content, enabledPaths, cwd)
+        ? planAssets(body, source, destinationPath, content, enabledPaths)
         : undefined;
     const before = { ...readSkillSnapshot(target.realPath), path: destinationPath };
     const anyExists = before.exists || (plan?.files.some((file) => file.exists) ?? false);
@@ -861,6 +865,8 @@ router.post('/copy', (req, res) => {
     // changes made after the preview was loaded.
     let backupPath: string | null;
     let assets: Record<string, unknown> = {};
+    const written = plan ? plan.files.map((file) => file.realPath) : [target.realPath];
+    const folders = anyExists ? [] : missingFolders(written);
     if (plan) {
       const copied = executeFolderCopy(plan, options);
       backupPath = copied.find((file) => file.path === 'SKILL.md')?.backupPath ?? null;
@@ -879,6 +885,7 @@ router.post('/copy', (req, res) => {
       lastModified: statSync(target.realPath).mtime.toISOString(),
       contentHash: hashContent(content),
       backupPath,
+      undoId: anyExists ? null : recordCreation(written, folders),
       copiedFrom: source.sourcePath,
       skill: {
         name: info.name,

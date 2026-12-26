@@ -4,7 +4,7 @@ import type { McpServer } from '../../api/client';
 import {
   getServerBadgeClass,
   getServerBadgeLabel,
-  getServerPreviewText,
+  getMaskedServerLine,
 } from '../../lib/mcpPresentation';
 
 interface ServerSummaryProps {
@@ -30,8 +30,7 @@ export function ServerSummary({ server, detail, note, error, children }: ServerS
           <p className="mt-0.5 text-xs text-fg-2">{detail}</p>
         ) : (
           <p className="mt-0.5 truncate font-mono text-xs text-fg-2">
-            {getServerPreviewText(server)}
-            {server.args?.length ? ` ${server.args.join(' ')}` : ''}
+            {getMaskedServerLine(server)}
           </p>
         )}
         {note ? <p className="mt-1 text-xs text-fg-2">{note}</p> : null}

@@ -4,10 +4,14 @@
 //
 //   node scripts/demo/seed.mjs <dir>
 //
-// Produces <dir>/home (use as HOME) and <dir>/home/projects/acme-web (use as cwd).
+// Produces <dir>/home (use as HOME) and three projects under <dir>/home/projects (use one as cwd):
+//   acme-web           MCP servers and a skill
+//   empty              nothing at all
+//   prompts-lab        prompts and slash commands of two tools, some not portable
+//   instructions-lab   AGENTS.md and CLAUDE.md at several levels, a shared link, two MCP formats
 // Every token below is a placeholder.
 
-import { lstatSync, mkdirSync, readdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 // Must match the value verified by scripts/take-screenshots.py before it captures anything.
@@ -312,5 +316,77 @@ skill(
   1,
 );
 write(project, 'package.json', { name: 'acme-web', private: true });
+
+// ── Project: ~/projects/empty ────────────────────────────────────────────
+mkdirSync(join(home, 'projects', 'empty'), { recursive: true });
+
+// ── Project: ~/projects/instructions-lab ─────────────────────────────────
+const lab = join(home, 'projects', 'instructions-lab');
+write(
+  lab,
+  'AGENTS.md',
+  `# Instructions lab\n\n- Run \`npm test\` before you finish.\n- Keep changes small.\n`,
+);
+write(
+  lab,
+  'CLAUDE.md',
+  `# Instructions lab for Claude\n\n- Run \`npm test\` before you finish.\n- Ask before adding a dependency.\n`,
+);
+write(lab, 'packages/api/AGENTS.md', `# API package\n\n- Validate every request body.\n`);
+write(lab, 'docs/shared-instructions.md', `# Shared rules\n\n- Write tests in Vitest.\n`);
+mkdirSync(join(lab, 'packages', 'web'), { recursive: true });
+symlinkSync('../../docs/shared-instructions.md', join(lab, 'packages', 'web', 'AGENTS.md'));
+write(lab, '.mcp.json', {
+  mcpServers: {
+    docs: { command: 'npx', args: ['-y', 'docs-mcp'], env: { DOCS_TOKEN: 'demo-placeholder' } },
+    tickets: {
+      type: 'http',
+      url: 'http://localhost:8788/mcp',
+      headers: { 'X-Team': 'demo-placeholder' },
+    },
+    events: { type: 'sse', url: 'http://localhost:8789/events' },
+  },
+});
+write(
+  lab,
+  '.codex/config.toml',
+  `# Lab servers for Codex
+[mcp_servers.search]
+command = "npx"
+args = ["-y", "search-mcp"]
+
+[mcp_servers.search.env]
+SEARCH_REGION = "eu"
+`,
+);
+
+// ── Project: ~/projects/prompts-lab ──────────────────────────────────────
+const prompts = join(home, 'projects', 'prompts-lab');
+write(
+  prompts,
+  '.aidit/prompts/branch-review.md',
+  `---\ntitle: "Branch review"\n---\n\nReview {{branch}} for {{focus}}. Name {{branch}} in the result.\n`,
+);
+write(
+  prompts,
+  '.claude/commands/aidit-review.md',
+  `---\ndescription: Review one topic\nargument-hint: [topic]\n---\n\nReview $ARGUMENTS\n`,
+);
+write(
+  prompts,
+  '.claude/commands/git/status.md',
+  `---\ndescription: Explain the working tree\nallowed-tools: Bash(git status *)\n---\n\nExplain: !\`git status --short\`\n`,
+);
+write(
+  prompts,
+  '.gemini/commands/git/commit.toml',
+  `# Team convention: one line, present tense
+description = "Write a commit message"
+prompt = """
+Write a commit message for this change: {{args}}
+"""
+`,
+);
+skill(prompts, '.claude/skills', 'changelog', 'Update it.', `# Changelog\n\nAdd one line.`);
 
 console.log(JSON.stringify({ home, project }));

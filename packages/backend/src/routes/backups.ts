@@ -160,13 +160,21 @@ router.get('/:pathEntryId', (req, res) => {
 
 router.post('/:pathEntryId/restore', (req, res) => {
   const { pathEntryId } = req.params;
-  const body = (req.body ?? {}) as { filename?: unknown };
-  const { filename } = body;
+  const body = (req.body ?? {}) as { filename?: unknown; expectedLastModified?: unknown };
+  const { filename, expectedLastModified } = body;
 
   if (!filename || typeof filename !== 'string') {
     res.status(400).json({
       error: 'invalid_body',
       message: 'Request body must include "filename" as a string',
+    });
+    return;
+  }
+
+  if (expectedLastModified !== undefined && typeof expectedLastModified !== 'string') {
+    res.status(400).json({
+      error: 'invalid_body',
+      message: '"expectedLastModified" must be a string when provided',
     });
     return;
   }
@@ -185,12 +193,12 @@ router.post('/:pathEntryId/restore', (req, res) => {
   }
 
   try {
-    const result = restoreBackup(pathEntryId, filename, cwd);
+    const result = restoreBackup(pathEntryId, filename, cwd, { expectedLastModified });
     res.status(200).json(result);
   } catch (err) {
     if (err instanceof SafeWriteError) {
       res.status(err.statusCode).json({
-        error: 'restore_failed',
+        error: err.statusCode === 409 ? 'conflict' : 'restore_failed',
         message: err.message,
       });
       return;

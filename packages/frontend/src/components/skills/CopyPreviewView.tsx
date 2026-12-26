@@ -1,10 +1,13 @@
 import { AlertTriangle } from 'lucide-react';
 import type { CopyPreview } from '../../lib/skillsApi';
 import { formatSize, skipReasonText } from '../../lib/skills';
+import { skillTransferNotes } from '../../lib/skillTransfer';
+import { TextDiff } from '../TextDiff';
 import { displayPath } from '../../lib/paths';
 
 export function CopyPreviewView({ preview }: { preview: CopyPreview }) {
   const { destination, files, skipped } = preview;
+  const notes = skillTransferNotes(preview.content);
   return (
     <div className="space-y-3">
       <div>
@@ -35,7 +38,11 @@ export function CopyPreviewView({ preview }: { preview: CopyPreview }) {
             {files.map((file) => (
               <li key={file.path} className="flex gap-2 font-mono text-[11px] text-fg">
                 <span className="flex-1 break-all">{file.path}</span>
-                {file.exists ? <span className="badge flex-shrink-0">exists</span> : null}
+                {file.exists ? (
+                  <span className="badge flex-shrink-0">
+                    {file.unchanged ? 'same' : 'different'}
+                  </span>
+                ) : null}
                 <span className="text-fg-3 flex-shrink-0 tabular-nums">
                   {formatSize(file.size)}
                 </span>
@@ -57,20 +64,37 @@ export function CopyPreviewView({ preview }: { preview: CopyPreview }) {
           </ul>
         </div>
       ) : null}
-      {preview.conflict && destination.content !== null ? (
+      {notes.length > 0 ? (
         <div>
-          <p className="text-xs text-fg-2 mb-1">Current destination content</p>
-          <pre className="max-h-36 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
-            {destination.content}
-          </pre>
+          <p className="text-xs text-fg-2 mb-1">May work differently in another tool</p>
+          <ul className="list-disc space-y-0.5 pl-4 text-xs text-fg-2">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
-      <div>
-        <p className="text-xs text-fg-2 mb-1">Content to copy</p>
-        <pre className="max-h-48 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
-          {preview.content}
-        </pre>
-      </div>
+      {destination.content !== null && destination.content !== preview.content ? (
+        <div className="card overflow-hidden">
+          <TextDiff
+            oldText={destination.content}
+            newText={preview.content}
+            oldLabel="In the destination now"
+            newLabel="After copying"
+          />
+        </div>
+      ) : (
+        <div>
+          <p className="text-xs text-fg-2 mb-1">
+            {destination.content === null
+              ? 'Content to copy'
+              : 'SKILL.md is the same in both places'}
+          </p>
+          <pre className="max-h-48 overflow-auto rounded border border-border bg-surface-2 p-2 font-mono text-[11px] text-fg whitespace-pre-wrap">
+            {preview.content}
+          </pre>
+        </div>
+      )}
     </div>
   );
 }

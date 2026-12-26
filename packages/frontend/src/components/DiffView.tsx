@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { maskSecrets } from '../lib/exposure';
 import { TextDiff } from './TextDiff';
 
 interface DiffViewProps {
@@ -6,52 +7,34 @@ interface DiffViewProps {
   newJson: Record<string, unknown>;
   oldLabel?: string;
   newLabel?: string;
-  /** Redact values whose keys look like credentials. Defaults to true. */
-  maskSecrets?: boolean;
 }
 
-const SECRET_KEY_RE =
-  /(secret|token|password|passwd|passphrase|api[-_]?key|apikey|authorization|cookie|credential|private[-_]?key|access[-_]?key|bearer|session)/i;
 const ORDER_INDEPENDENT_KEYS = new Set(['env', 'environment', 'envs', 'headers', 'http_headers']);
 
-function isSecretKey(key: string): boolean {
-  return SECRET_KEY_RE.test(key);
-}
-
-function normalizeForDisplay(value: unknown, key: string | null, maskSecrets: boolean): unknown {
-  if (typeof value === 'string') {
-    return maskSecrets && key && isSecretKey(key) ? '••••••' : value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => normalizeForDisplay(item, null, maskSecrets));
-  }
+/** Sorts maps whose order means nothing, so they don't show up as a difference. */
+function sortMaps(value: unknown, key: string | null): unknown {
+  if (Array.isArray(value)) return value.map((item) => sortMaps(item, null));
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>);
-    if (key && ORDER_INDEPENDENT_KEYS.has(key)) {
-      entries.sort(([a], [b]) => a.localeCompare(b));
-    }
-    const out: Record<string, unknown> = {};
-    for (const [entryKey, entryValue] of entries) {
-      out[entryKey] = normalizeForDisplay(entryValue, entryKey, maskSecrets);
-    }
-    return out;
+    const entries = Object.entries(value);
+    if (key && ORDER_INDEPENDENT_KEYS.has(key)) entries.sort(([a], [b]) => a.localeCompare(b));
+    return Object.fromEntries(entries.map(([name, item]) => [name, sortMaps(item, name)]));
   }
   return value;
 }
 
+/** Compares two config entries. Values that may be credentials are covered. */
 export function DiffView({
   oldJson,
   newJson,
   oldLabel = 'Source',
   newLabel = 'Target',
-  maskSecrets = true,
 }: DiffViewProps) {
   const [oldText, newText] = useMemo(
     () =>
       [oldJson, newJson].map(
-        (json) => JSON.stringify(normalizeForDisplay(json, null, maskSecrets), null, 2) + '\n',
+        (json) => JSON.stringify(sortMaps(maskSecrets(json), null), null, 2) + '\n',
       ),
-    [oldJson, newJson, maskSecrets],
+    [oldJson, newJson],
   );
 
   return (

@@ -5,7 +5,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { Dialog } from './skills/Dialog';
 import { BackupsPanel } from './skills/BackupsPanel';
 import { ConflictPanel, type ConflictState } from './skills/ConflictPanel';
-import { restoreSkillBackup, type SkillWriteTokens } from '../lib/skillsApi';
+import { skillBackupsApi, type BackupsApi, type SkillWriteTokens } from '../lib/skillsApi';
 import {
   describeSkillError,
   errorCode,
@@ -31,8 +31,12 @@ interface SkillEditorProps {
   onClose: () => void;
   isNew?: boolean;
   skillsDir?: string;
-  /** Absolute file path. When present, backups/restore are available. */
+  /** Absolute file path or file id. When present, backups/restore are available. */
   filePath?: string;
+  backupsApi?: BackupsApi;
+  /** What the file is called in messages. */
+  noun?: string;
+  language?: string;
   expectedLastModified?: string | null;
   expectedContentHash?: string | null;
   readOnly?: boolean;
@@ -60,6 +64,9 @@ export function SkillEditor({
   isNew = false,
   skillsDir,
   filePath,
+  backupsApi = skillBackupsApi,
+  noun = 'skill',
+  language = 'markdown',
   expectedLastModified,
   expectedContentHash,
   readOnly = false,
@@ -133,9 +140,14 @@ export function SkillEditor({
     if (typeof result.contentHash === 'string') setBaseContentHash(result.contentHash);
   };
 
+  const conflictExists = conflict !== null && conflict.current.exists !== false;
   const tokens = (force: boolean, confirmed: boolean): SkillWriteTokens => ({
     ...(force
-      ? {}
+      ? // Replaces exactly the version the conflict showed, not a still newer one.
+        {
+          expectedLastModified: conflictExists ? conflict?.current.lastModified : null,
+          expectedContentHash: conflictExists ? conflict?.current.contentHash : null,
+        }
       : { expectedLastModified: baseLastModified, expectedContentHash: baseContentHash }),
     ...(confirmed ? { confirmGlobal: true as const } : {}),
   });
@@ -190,7 +202,7 @@ export function SkillEditor({
     setRestoring(backup);
     setRestoreError(null);
     try {
-      const result = await restoreSkillBackup(filePath, backup, tokens(false, confirmed));
+      const result = await backupsApi.restore(filePath, backup, tokens(false, confirmed));
       applyDisk(result);
       setConflict(null);
       setError(null);
@@ -232,7 +244,7 @@ export function SkillEditor({
       <div className="flex items-center gap-2 pb-3 border-b border-border">
         <h2 id={titleId} className="flex min-w-0 items-center gap-2 text-sm">
           <span className="font-medium text-fg flex-shrink-0">
-            {isNew ? 'New skill' : 'Editing'}
+            {isNew ? `New ${noun}` : 'Editing'}
           </span>
           {!isNew ? <span className="text-fg-2 truncate">{filename}</span> : null}
         </h2>
@@ -280,13 +292,14 @@ export function SkillEditor({
       {deletedOnDisk ? (
         <div className="mt-2 card p-3 border-border-strong" role="status">
           <p className="text-xs text-fg">
-            This skill was removed from disk. Your text is still here; saving can recreate it.
+            This {noun} was removed from disk. Your text is still here; saving can recreate it.
           </p>
         </div>
       ) : null}
 
       {showBackups && filePath ? (
         <BackupsPanel
+          api={backupsApi}
           filePath={filePath}
           readOnly={readOnly}
           restoring={restoring}
@@ -331,6 +344,7 @@ export function SkillEditor({
       {conflict ? (
         <ConflictPanel
           conflict={conflict}
+          mine={content}
           readOnly={readOnly}
           saving={saving}
           onUseDisk={handleUseDisk}
@@ -341,10 +355,17 @@ export function SkillEditor({
       <div className="flex-1 min-h-[60vh] mt-3 rounded-md border border-border overflow-hidden">
         <MonacoEditor
           height="100%"
-          language="markdown"
+          language={language}
           value={content}
           theme={editorTheme}
           onChange={(value) => setContent(value ?? '')}
+          onMount={(instance) => {
+            // A file that does not exist yet may start with a title. Typing goes below it.
+            if (expectedContentHash !== null) return;
+            const end = instance.getModel()?.getFullModelRange().getEndPosition();
+            if (end) instance.setPosition(end);
+            instance.focus();
+          }}
           options={{
             fontSize: 13,
             lineNumbers: 'off',
@@ -378,8 +399,8 @@ export function SkillEditor({
 
       <ConfirmModal
         open={pendingWrite !== null}
-        title="Write to a global skill?"
-        description={`${globalWriteMessage(targetPath(filename))}${
+        title={`Write to a global ${noun}?`}
+        description={`${globalWriteMessage(targetPath(filename), noun)}${
           pendingWrite?.kind === 'restore' && dirty ? ' Your unsaved edits will be replaced.' : ''
         }`}
         confirmLabel={pendingWrite?.kind === 'restore' ? 'Restore' : 'Save'}

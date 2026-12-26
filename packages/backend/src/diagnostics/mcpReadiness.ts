@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 export type CheckStatus = 'ok' | 'warn' | 'error' | 'skipped';
-export type CheckId = 'command' | 'env' | 'url' | 'transport';
+export type CheckId = 'command' | 'env' | 'url' | 'transport' | 'reference';
 export type ServerStatus = 'ok' | 'warn' | 'error';
 export type FileProbe = 'executable' | 'exists-not-executable' | 'missing';
 
@@ -55,6 +55,10 @@ const MAX_SERVERS = 1000;
 const MAX_ITEMS = 200;
 
 const ENV_REF_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)/g;
+const SECRET_REF_RE = /(?<![A-Za-z0-9_])secret(?::\/\/|%3[Aa]%2[Ff]%2[Ff])[A-Za-z0-9_]/;
+/** A whole value that is a reference, so there is no key in it to warn about. */
+const ONLY_SECRET_REF_RE =
+  /^(?:Bearer\s+)?secret(?::\/\/|%3[Aa]%2[Ff]%2[Ff])[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 const PLACEHOLDER_RE =
   /^(?:<[^>]+>|your[_-][a-z0-9_-]+|replace[_-]?me|change[_-]?me|todo|xxx+|\*{3,})$/i;
 const SENSITIVE_PARAM_RE =
@@ -285,6 +289,27 @@ function envCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
   };
 }
 
+/** `secret://` references are recognised by notation only. Nothing is looked up. */
+function secretReferenceCheck(server: DiagnosticServerInput): ReadinessCheck | null {
+  const named = (kind: string, values: Record<string, string>) =>
+    Object.entries(values)
+      .filter(([, value]) => SECRET_REF_RE.test(value))
+      .map(([name]) => `${kind}.${name}`);
+  const fields = [
+    ...named('env', server.env),
+    ...named('headers', server.headers),
+    ...(SECRET_REF_RE.test(server.url ?? '') ? ['url'] : []),
+    ...server.args.flatMap((arg, index) => (SECRET_REF_RE.test(arg) ? [`args[${index}]`] : [])),
+  ];
+  if (fields.length === 0) return null;
+  return {
+    id: 'reference',
+    status: 'warn',
+    message: 'secret:// references were not verified; the tool must replace them at runtime',
+    details: fields,
+  };
+}
+
 function urlCheck(server: DiagnosticServerInput, options: ReadinessOptions): ReadinessCheck {
   const rawUrl = (server.url ?? '').trim();
   if (!rawUrl) {
@@ -344,12 +369,13 @@ function urlCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
   }
 
   const warnings: string[] = [];
-  if (parsed.username || parsed.password) {
+  const login = parsed.password || parsed.username;
+  if (login && !ONLY_SECRET_REF_RE.test(login)) {
     warnings.push('URL contains embedded credentials; move them to headers or env');
   }
-  const sensitiveParams = [...parsed.searchParams.keys()].filter((key) =>
-    SENSITIVE_PARAM_RE.test(key),
-  );
+  const sensitiveParams = [...parsed.searchParams]
+    .filter(([key, value]) => SENSITIVE_PARAM_RE.test(key) && !ONLY_SECRET_REF_RE.test(value))
+    .map(([key]) => key);
   if (sensitiveParams.length > 0) {
     warnings.push(
       `URL query contains sensitive-looking parameter names: ${[...new Set(sensitiveParams)].join(', ')}`,
@@ -412,6 +438,8 @@ export function checkServerReadiness(
   }
 
   checks.push(envCheck(server, options));
+  const references = secretReferenceCheck(server);
+  if (references) checks.push(references);
 
   return {
     id: server.id,

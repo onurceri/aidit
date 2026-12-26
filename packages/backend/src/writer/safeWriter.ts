@@ -312,14 +312,19 @@ export function applyServerChange(
   return writeAtomically(target, next, triggeredBy, options);
 }
 
-export function restoreBackup(pathEntryId: string, filename: string, cwd?: string): ConfigResult {
+export function restoreBackup(
+  pathEntryId: string,
+  filename: string,
+  cwd?: string,
+  options: WriteOptions = {},
+): ConfigResult {
   const target = resolveTarget(pathEntryId, cwd);
   const writePath = canonicalizePath(target.absolutePath);
   const content = readBackupContent(pathEntryId, filename, writePath);
   if (target.virtual?.kind === 'claude-local-project') {
     const virtual = target.virtual;
     const nextMcpServers = projectionServersFromPhysical(content, virtual);
-    return writeClaudeProjection(target, virtual, nextMcpServers, 'restore', {});
+    return writeClaudeProjection(target, virtual, nextMcpServers, 'restore', options);
   }
-  return writeAtomically(target, content, 'restore');
+  return writeAtomically(target, content, 'restore', options);
 }

@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useScan } from '../../hooks/useScan';
 import { useToast } from '../../context/ToastContext';
-import { listDestinations, listSkills } from '../../lib/skillsApi';
-import {
-  describeSkillError,
-  shouldReloadOnScan,
-  type SkillDestination,
-  type SkillsData,
-} from '../../lib/skills';
+import { listDestinations, listSkills, type SkillDestinations } from '../../lib/skillsApi';
+import { describeSkillError, shouldReloadOnScan, type SkillsData } from '../../lib/skills';
 
 /** The skills list and copy destinations, refreshed whenever a new scan arrives. */
 export function useSkillsData() {
   const [data, setData] = useState<SkillsData | null>(null);
-  const [destinations, setDestinations] = useState<SkillDestination[]>([]);
+  const [destinations, setDestinations] = useState<SkillDestinations>({
+    destinations: [],
+    unavailable: [],
+  });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { lastScanned } = useScan();
@@ -69,5 +67,5 @@ export function useSkillsData() {
     }
   }, [lastScanned, load, loadDestinations]);
 
-  return { data, destinations, error, loading, load, loadDestinations };
+  return { data, ...destinations, error, loading, load, loadDestinations };
 }

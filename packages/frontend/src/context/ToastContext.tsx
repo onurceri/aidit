@@ -3,14 +3,20 @@ import { CheckCircle, XCircle, AlertTriangle, X } from 'lucide-react';
 
 type ToastType = 'success' | 'error' | 'warning';
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface Toast {
   id: number;
   type: ToastType;
   message: string;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  addToast: (type: ToastType, message: string) => void;
+  addToast: (type: ToastType, message: string, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -36,10 +42,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addToast = useCallback(
-    (type: ToastType, message: string) => {
+    (type: ToastType, message: string, action?: ToastAction) => {
       const id = ++counterRef.current;
-      setToasts((prev) => [...prev.slice(-4), { id, type, message }]);
-      setTimeout(() => removeToast(id), 3000);
+      setToasts((prev) => [...prev.slice(-4), { id, type, message, action }]);
+      // One with an action stays until it is used or dismissed.
+      if (!action) setTimeout(() => removeToast(id), 3000);
     },
     [removeToast],
   );
@@ -52,6 +59,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={toast.id} className={`toast toast-${toast.type}`} role="status">
             {ICONS[toast.type]}
             <span className="flex-1 text-sm text-fg">{toast.message}</span>
+            {toast.action ? (
+              <button
+                onClick={() => {
+                  toast.action?.onClick();
+                  removeToast(toast.id);
+                }}
+                className="btn-secondary btn-sm"
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
             <button
               onClick={() => removeToast(toast.id)}
               className="text-fg-2 hover:text-fg p-0.5 -m-0.5"

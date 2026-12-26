@@ -9,6 +9,9 @@ import pathsRouter from './routes/paths.js';
 import backupsRouter from './routes/backups.js';
 import settingsRouter from './routes/settings.js';
 import diagnosticsRouter from './routes/diagnostics.js';
+import instructionsRouter from './routes/instructions.js';
+import promptsRouter from './routes/prompts.js';
+import undoRouter from './routes/undo.js';
 import { ensureBackupBaseDir } from './writer/index.js';
 import { apiNotFound, errorHandler } from './errorHandlers.js';
 import { devCors, requestGuard, securityHeaders, tokenGuard } from './security.js';
@@ -59,6 +62,9 @@ export function createServer(options: ServerOptions = {}): {
   app.use('/api/backups', backupsRouter);
   app.use('/api/settings', settingsRouter);
   app.use('/api/diagnostics', diagnosticsRouter);
+  app.use('/api/instructions', instructionsRouter);
+  app.use('/api/prompts', promptsRouter);
+  app.use('/api/undo', undoRouter);
   app.use('/api', apiNotFound);
 
   if (isProduction && options.frontendDistPath) {

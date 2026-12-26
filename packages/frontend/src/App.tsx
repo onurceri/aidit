@@ -6,6 +6,8 @@ import {
   LayoutGrid,
   Plug,
   BookOpen,
+  FileText,
+  MessageSquareText,
   GitCompareArrows,
   Settings as SettingsIcon,
   Wrench,
@@ -16,6 +18,7 @@ import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-do
 import { WsProvider } from './context/WsContext';
 import { ScanProvider } from './context/ScanContext';
 import { ToastProvider } from './context/ToastContext';
+import { UndoProvider } from './context/UndoContext';
 import { useScan } from './hooks/useScan';
 import { useWatcher } from './hooks/useWatcher';
 import { LiveIndicator } from './components/LiveIndicator';
@@ -26,6 +29,10 @@ import { StaleScanNotice } from './components/StaleScanNotice';
 const Overview = lazy(() => import('./routes/Overview').then((m) => ({ default: m.Overview })));
 const McpConfig = lazy(() => import('./routes/McpConfig').then((m) => ({ default: m.McpConfig })));
 const Skills = lazy(() => import('./routes/Skills').then((m) => ({ default: m.Skills })));
+const Prompts = lazy(() => import('./routes/Prompts').then((m) => ({ default: m.Prompts })));
+const Instructions = lazy(() =>
+  import('./routes/Instructions').then((m) => ({ default: m.Instructions })),
+);
 const DiffSync = lazy(() => import('./routes/DiffSync').then((m) => ({ default: m.DiffSync })));
 const Settings = lazy(() => import('./routes/Settings').then((m) => ({ default: m.Settings })));
 const PathRegistry = lazy(() =>
@@ -49,6 +56,8 @@ const NAV_ITEMS: {
   { to: '/', label: 'Agents', icon: LayoutGrid, end: true, count: 'agents' },
   { to: '/mcp', label: 'MCP servers', icon: Plug, count: 'servers' },
   { to: '/skills', label: 'Skills', icon: BookOpen, count: 'skills' },
+  { to: '/instructions', label: 'Instructions', icon: FileText },
+  { to: '/prompts', label: 'Prompts', icon: MessageSquareText },
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/diff', label: 'Compare & sync', icon: GitCompareArrows },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
@@ -219,6 +228,8 @@ function AppShell() {
             <Route path="/mcp" element={<McpConfig />} />
             <Route path="/mcp/:agentId" element={<McpConfig />} />
             <Route path="/skills" element={<Skills />} />
+            <Route path="/prompts" element={<Prompts />} />
+            <Route path="/instructions" element={<Instructions />} />
             <Route path="/tools" element={<Tools />} />
             <Route path="/diff" element={<DiffSync />} />
             <Route path="/settings" element={<Settings />} />
@@ -241,7 +252,9 @@ export function App() {
       <ToastProvider>
         <WsProvider>
           <ScanProvider>
-            <AppShell />
+            <UndoProvider>
+              <AppShell />
+            </UndoProvider>
           </ScanProvider>
         </WsProvider>
       </ToastProvider>

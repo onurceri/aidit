@@ -39,6 +39,8 @@ import { relativeTime } from '../../lib/time';
 import { ConfigFilePicker } from './ConfigFilePicker';
 import { SourceServerPicker } from './SourceServerPicker';
 import { ApplyResultList, BulkPlanPreview, ConflictModeControl } from './BulkPlanPreview';
+import { SecretReferenceNote } from '../SecretReferenceNote';
+import { ExposureNotice } from '../ExposureNotice';
 import { ConfirmApplyModal } from './ConfirmApplyModal';
 
 interface ProfilesPanelProps {
@@ -448,6 +450,7 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
             <pre className="max-h-60 overflow-auto rounded-md border border-border bg-surface-2 p-3 font-mono text-[11px] text-fg-2">
               {activeJson}
             </pre>
+            <SecretReferenceNote servers={activeServers} />
           </div>
 
           <div className="border-t border-border pt-4 space-y-4">
@@ -597,6 +600,11 @@ export function ProfilesPanel({ configs }: ProfilesPanelProps) {
             : ''}{' '}
           A backup is kept for every file write.
         </p>
+        <ExposureNotice
+          copies={[...(confirmed?.plan.add ?? []), ...(confirmed?.plan.overwrite ?? [])].map(
+            (op) => ({ server: op.server, target: displayPath(op.target.absolutePath) }),
+          )}
+        />
         {placeholders.length > 0 ? (
           <p className="rounded-md border border-border-strong bg-surface-2 px-3 py-2 text-xs text-fg">
             This profile writes placeholders such as{' '}

@@ -13,6 +13,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { Page } from '../components/Layout';
 import { displayPath } from '../lib/paths';
 import { useScan } from '../hooks/useScan';
+import { findLastModified } from '../lib/targetConfigs';
 import { useToast } from '../context/ToastContext';
 import { relativeTime } from '../lib/time';
 import {
@@ -74,7 +75,9 @@ export function Settings() {
   const [backupsLoading, setBackupsLoading] = useState(false);
   const [backupsError, setBackupsError] = useState<string | null>(null);
 
-  const [restoreTarget, setRestoreTarget] = useState<FlatBackup | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<
+    (FlatBackup & { expectedLastModified?: string }) | null
+  >(null);
   const [restoring, setRestoring] = useState(false);
   const [showResetBuiltinsModal, setShowResetBuiltinsModal] = useState(false);
   const [resettingBuiltins, setResettingBuiltins] = useState(false);
@@ -245,7 +248,11 @@ export function Settings() {
     if (!restoreTarget) return;
     setRestoring(true);
     try {
-      await restoreBackup(restoreTarget.pathEntryId, restoreTarget.filename);
+      await restoreBackup(
+        restoreTarget.pathEntryId,
+        restoreTarget.filename,
+        restoreTarget.expectedLastModified,
+      );
       addToast('success', `Config restored from backup ${restoreTarget.filename}`);
       setRestoreTarget(null);
       await loadBackups();
@@ -520,7 +527,14 @@ export function Settings() {
                           <td className="px-3 py-2 text-fg-2">{formatBytes(b.sizeBytes)}</td>
                           <td className="px-3 py-2 text-right">
                             <button
-                              onClick={() => setRestoreTarget(b)}
+                              onClick={() =>
+                                setRestoreTarget({
+                                  ...b,
+                                  expectedLastModified: scanResult
+                                    ? findLastModified(scanResult, b.pathEntryId)
+                                    : undefined,
+                                })
+                              }
                               className="btn-secondary btn-sm"
                             >
                               Restore

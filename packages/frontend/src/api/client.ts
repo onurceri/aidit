@@ -74,6 +74,7 @@ export interface WsEvent {
     | 'config:changed'
     | 'config:added'
     | 'config:removed'
+    | 'text:changed'
     | 'scan:full'
     | 'scan:partial'
     | 'registry:updated';
@@ -252,11 +253,15 @@ export function fetchBackups(id: string): Promise<{ pathEntryId: string; backups
   return request<{ pathEntryId: string; backups: BackupEntry[] }>(`/api/backups/${id}`);
 }
 
-export function restoreBackup(id: string, filename: string): Promise<ConfigResult> {
+export function restoreBackup(
+  id: string,
+  filename: string,
+  expectedLastModified?: string,
+): Promise<ConfigResult> {
   return request<ConfigResult>(`/api/backups/${id}/restore`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename }),
+    body: JSON.stringify({ filename, expectedLastModified }),
   });
 }
 
@@ -380,8 +385,23 @@ export function fetchConfigHistoryDetail(
   return request<ConfigHistoryDetail>(`/api/config/${pathEntryId}/history/${writeLogId}`);
 }
 
-export function restoreHistory(pathEntryId: string, writeLogId: number): Promise<ConfigResult> {
+export function restoreHistory(
+  pathEntryId: string,
+  writeLogId: number,
+  expectedLastModified: string,
+): Promise<ConfigResult> {
   return request<ConfigResult>(`/api/config/${pathEntryId}/history/${writeLogId}/restore`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedLastModified }),
+  });
+}
+
+/** Deletes files aidit just created, if they are unchanged since. */
+export function undoCreation(undoId: string): Promise<{ deleted: string[] }> {
+  return request<{ deleted: string[] }>('/api/undo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ undoId }),
   });
 }
