@@ -103,7 +103,7 @@ export function Tools() {
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
-            <div className="tabs border-b-0" role="tablist" aria-label="Tools sections">
+            <div className="tabs flex-wrap border-b-0" role="tablist" aria-label="Tools sections">
               {TABS.map((item) => (
                 <button
                   key={item.id}

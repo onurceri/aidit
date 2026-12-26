@@ -99,8 +99,8 @@ describe('checkServerReadiness env checks', () => {
     );
     const env = result.checks.find((c) => c.id === 'env');
     expect(env?.status).toBe('error');
-    expect(env?.message).toContain('EMPTY_TOKEN');
-    expect(env?.message).toContain('PLACEHOLDER_TOKEN');
+    expect(env?.details?.join(' ')).toContain('EMPTY_TOKEN');
+    expect(env?.details?.join(' ')).toContain('PLACEHOLDER_TOKEN');
     expect(JSON.stringify(result)).not.toContain('super-secret-value');
   });
 
@@ -123,7 +123,7 @@ describe('checkServerReadiness env checks', () => {
     });
     const env = unresolved.checks.find((c) => c.id === 'env');
     expect(env?.status).toBe('error');
-    expect(env?.message).toContain('MISSING_TOKEN');
+    expect(env?.details?.join(' ')).toContain('MISSING_TOKEN');
     expect(env?.details?.join(' ')).toContain('args[1]');
   });
 

@@ -145,9 +145,10 @@ export function PathTable({
     return (
       <button
         onClick={() => startEdit(entry.id, field, value)}
-        className={`block w-full text-left px-2 py-1 -mx-2 rounded text-sm hover:bg-hover transition-colors truncate ${
-          mono ? 'font-mono text-xs' : ''
-        } text-fg-2`}
+        className={`block w-full text-left px-2 py-1 -mx-2 rounded text-sm hover:bg-hover transition-colors ${
+          field === 'label' ? 'min-w-44' : 'truncate'
+        } ${mono ? 'font-mono text-xs' : ''} text-fg-2`}
+        title={value || undefined}
       >
         {field === 'agent' && !value ? <span className="text-fg-3">—</span> : value}
       </button>
@@ -222,7 +223,7 @@ export function PathTable({
                 <td className="px-3 py-2">
                   <StatusDot entry={entry} status={status} />
                 </td>
-                <td className="px-3 py-2 max-w-48">
+                <td className="px-3 py-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {entry.source === 'builtin' ? (
                       <Lock className="w-3 h-3 text-fg-3 flex-shrink-0" />

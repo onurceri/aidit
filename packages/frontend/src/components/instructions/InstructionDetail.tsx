@@ -30,8 +30,8 @@ export function InstructionDetail({ file, actions }: InstructionDetailProps) {
   return (
     <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-10 border-b border-border bg-bg/95 px-6 pb-3 pt-5 backdrop-blur-xs">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-64 flex-1">
             <h2 className="flex items-center gap-2 text-base font-semibold text-fg">
               <span className="truncate">{locationLabel(primary)}</span>
               {file.requiresGlobalConfirm ? (
@@ -48,7 +48,7 @@ export function InstructionDetail({ file, actions }: InstructionDetailProps) {
               <p className="mt-1 text-xs text-fg-3">Changed {relativeTime(file.lastModified)}</p>
             ) : null}
           </div>
-          <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-1">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
             <div className="segmented mr-1">
               {[false, true].map((value) => (
                 <button

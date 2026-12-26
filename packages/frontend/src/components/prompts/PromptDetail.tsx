@@ -41,8 +41,8 @@ export function PromptDetail({ item, actions }: PromptDetailProps) {
   return (
     <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-10 border-b border-border bg-bg/95 px-6 pb-3 pt-5 backdrop-blur-xs">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-64 flex-1">
             <h2
               className={`truncate text-base font-semibold text-fg ${command ? 'font-mono' : ''}`}
             >
@@ -58,7 +58,7 @@ export function PromptDetail({ item, actions }: PromptDetailProps) {
               <p className="mt-1 text-xs text-fg-3">Changed {relativeTime(item.lastModified)}</p>
             ) : null}
           </div>
-          <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-1">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
             {snapshot ? <HistoryLink path={snapshot.realPath} /> : null}
             {snapshot ? actions(snapshot) : null}
           </div>

@@ -80,8 +80,8 @@ export function SkillPreview({
   return (
     <div className="flex flex-col min-h-full">
       <div className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur-xs px-6 pt-5 pb-3">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-64 flex-1">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-fg truncate">{skill.name}</h2>
               {global ? (
@@ -119,7 +119,7 @@ export function SkillPreview({
               </p>
             ) : null}
           </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
+          <div className="ml-auto flex items-center gap-1 flex-shrink-0">
             <div className="segmented mr-1">
               <button
                 type="button"

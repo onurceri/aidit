@@ -39,6 +39,8 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 ### Fixed
 
 - Dropdowns look the same on every page. Checkboxes, date fields and open dropdowns follow the dark theme.
+- Diagnostics no longer lists the missing environment variables twice.
+- Long names, fields and file paths no longer break words apart or squeeze buttons and badges, and Path registry labels are shown in full.
 - **Re-scan** and **Re-run checks** say when they finished and what they found. Both are so fast that they seemed to do nothing.
 - Changing a TOML server between local and remote no longer removes the comments of the whole file when its `env` or header table goes away too.
 - Adding or deleting a server in a JSON config no longer reformats the entries next to it.

@@ -284,7 +284,7 @@ function envCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
   return {
     id: 'env',
     status: 'error',
-    message: `Missing environment variables: ${names.join(', ')}`,
+    message: `${names.length} missing environment variable${names.length === 1 ? '' : 's'}`,
     details: names.map((name) => missing.get(name) ?? name),
   };
 }

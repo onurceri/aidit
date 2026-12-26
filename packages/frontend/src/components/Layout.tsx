@@ -19,11 +19,13 @@ export function Page({
   return (
     <div className="page">
       <header className="page-header">
-        <div className="min-w-0">
+        <div className="min-w-48 flex-1">
           <h1 className="text-base font-semibold tracking-tight text-fg truncate">{title}</h1>
           {description ? <p className="text-xs text-fg-2 truncate">{description}</p> : null}
         </div>
-        {actions ? <div className="flex items-center gap-2 flex-shrink-0">{actions}</div> : null}
+        {actions ? (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>
+        ) : null}
       </header>
       {bare ? (
         children

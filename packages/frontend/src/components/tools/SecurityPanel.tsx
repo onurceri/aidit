@@ -55,15 +55,21 @@ export function SecurityPanel({ scanResult }: { scanResult: ScanResult }) {
               {findings.map((finding) => (
                 <tr key={finding.key} className="align-top text-fg">
                   <td className="px-4 py-2">{finding.agent}</td>
-                  <td className="px-4 py-2 font-medium">{finding.server}</td>
-                  <td className="break-all px-4 py-2 font-mono">{finding.field}</td>
+                  <td className="px-4 py-2 font-medium">
+                    <span className="block min-w-32 wrap-anywhere">{finding.server}</span>
+                  </td>
+                  <td className="px-4 py-2 font-mono">
+                    <span className="block min-w-32 wrap-anywhere">{finding.field}</span>
+                  </td>
                   <td className="px-4 py-2">
                     {finding.scope === 'global' ? 'Global' : 'Project'}
-                    <span className="block break-all font-mono text-fg-3">
+                    <span className="block min-w-40 wrap-anywhere font-mono text-fg-3">
                       {displayPath(finding.path)}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-fg-2">{REASON_TEXT[finding.reason]}</td>
+                  <td className="px-4 py-2 text-fg-2">
+                    <span className="block min-w-40">{REASON_TEXT[finding.reason]}</span>
+                  </td>
                 </tr>
               ))}
             </tbody>

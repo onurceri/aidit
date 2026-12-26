@@ -187,7 +187,7 @@ function TemplateCard({
     <button
       type="button"
       onClick={onSelect}
-      className={`card card-hover p-3.5 text-left transition-colors ${
+      className={`card card-hover flex flex-col justify-start p-3.5 text-left transition-colors ${
         active ? 'border-fg bg-surface-2' : ''
       }`}
     >

@@ -197,7 +197,8 @@ export function Skills() {
     return result;
   };
 
-  const description = `${uniqueSkillCount(allGroups)} skills across ${allGroups.length} folders`;
+  const skillCount = uniqueSkillCount(allGroups);
+  const description = `${skillCount} skill${skillCount === 1 ? '' : 's'} across ${allGroups.length} folder${allGroups.length === 1 ? '' : 's'}`;
 
   if (!data) {
     if (loading) {
