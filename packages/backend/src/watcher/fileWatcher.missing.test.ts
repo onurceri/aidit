@@ -14,8 +14,11 @@ afterEach(async () => {
 });
 
 const calls = () => vi.mocked(broadcast).mock.calls.map(([event]) => event);
-const ids = (name: string) =>
-  calls().flatMap((e) => (e.event === name && 'pathEntryId' in e ? [e.pathEntryId] : []));
+/** The registered path and the file of every event with this name. */
+const seen = (name: string) =>
+  calls().flatMap((e) =>
+    e.event === name && 'pathEntryId' in e ? [`${e.pathEntryId} ${e.absolutePath}`] : [],
+  );
 
 it('notices configs and skills whose folders are created while aidit runs', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'aidit-watch-missing-')));
@@ -58,13 +61,15 @@ it('notices configs and skills whose folders are created while aidit runs', asyn
   mkdirSync(join(root, 'unrelated/.one'), { recursive: true });
   writeFileSync(join(root, 'unrelated/.one/mcp.json'), '{}');
 
-  const all = Object.keys(files).sort();
-  await vi.waitFor(() => expect([...new Set(ids('config:added'))].sort()).toEqual(all), 5000);
+  // Each file by its path: `other.txt` in a skill folder has the same id, and rewriting a file
+  // whose own `added` is still pending gives no `changed`.
+  const all = Object.entries(files).map(([id, file]) => `${id} ${file}`);
+  await vi.waitFor(() => expect(seen('config:added')).toEqual(expect.arrayContaining(all)), 5000);
   expect(calls().some((e) => 'absolutePath' in e && e.absolutePath.includes('unrelated'))).toBe(
     false,
   );
 
   vi.mocked(broadcast).mockClear();
   for (const file of Object.values(files)) writeFileSync(file, 'a: changed');
-  await vi.waitFor(() => expect([...new Set(ids('config:changed'))].sort()).toEqual(all), 5000);
+  await vi.waitFor(() => expect(seen('config:changed')).toEqual(expect.arrayContaining(all)), 5000);
 }, 15000);
