@@ -8,6 +8,7 @@ import { SkillEditor } from '../components/SkillEditor';
 import { SkillList } from '../components/skills/SkillList';
 import { CopySkillDialog } from '../components/skills/CopySkillDialog';
 import { useSkillsData } from '../components/skills/useSkillsData';
+import { useOfferUndo } from '../context/UndoContext';
 import { useToast } from '../context/ToastContext';
 import { getSkillFile, writeSkill, type SkillWriteTokens } from '../lib/skillsApi';
 import {
@@ -37,7 +38,8 @@ interface EditorSession {
 }
 
 export function Skills() {
-  const { data, destinations, error, loading, load, loadDestinations } = useSkillsData();
+  const { data, destinations, unavailable, error, loading, load, loadDestinations } =
+    useSkillsData();
   const [scope, setScope] = useState<SkillScope>('global');
   const [query, setQuery] = useState('');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -53,6 +55,7 @@ export function Skills() {
   const didInitScope = useRef(false);
   const previousData = useRef<SkillsData | null>(null);
   const { addToast } = useToast();
+  const offerUndo = useOfferUndo();
 
   const groups = useMemo(
     () => (scope === 'global' ? data?.global : data?.project) ?? [],
@@ -157,8 +160,8 @@ export function Skills() {
     );
   };
 
-  const afterWrite = async (message: string) => {
-    addToast('success', message);
+  const afterWrite = async (message: string, undoId?: string | null, path = '') => {
+    offerUndo(message, undoId, path);
     setPreviewRevision((n) => n + 1);
     await load();
   };
@@ -175,7 +178,7 @@ export function Skills() {
     if (!newSkillGroup) throw new Error('No folder selected');
     const path = newSkillPath(newSkillGroup.absolutePath, name);
     const result = await writeSkill(path, content, tokens);
-    await afterWrite('Skill created');
+    await afterWrite('Skill created', result.undoId, path);
     setNewSkillGroup(null);
     setNewSkillDirty(false);
     setSelectedPath(path);
@@ -327,6 +330,7 @@ export function Skills() {
           skill={copySource.skill}
           sourceDir={copySource.sourceDir}
           destinations={destinations}
+          unavailable={unavailable}
           data={data}
           onClose={() => setCopySource(null)}
           onCopied={async (result) => {

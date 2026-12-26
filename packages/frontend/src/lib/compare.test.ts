@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfigResult, McpServer } from '../api/client';
+import type { ConfigResult, McpServer, ScanResult } from '../api/client';
 import {
   compareServers,
+  copyBlockReason,
+  copyKind,
   differingFields,
   getCopyLosses,
   groupCompared,
   serversEqual,
   shortNames,
+  unavailableAgents,
   type FileOption,
 } from './compare';
 
@@ -52,6 +55,41 @@ describe('getCopyLosses', () => {
     expect(
       getCopyLosses(server({ env, headers, enabled: false }), target({ canToggleServers: false })),
     ).toEqual(['disabled state']);
+  });
+});
+
+describe('what a copy can do', () => {
+  it('names settings that no other file format understands', () => {
+    const raw = { command: 'x', timeout: 5, oauth: { clientId: 'c' } };
+    expect(getCopyLosses(server({ transport: 'stdio', raw }), target({}))).toEqual([
+      'other settings (oauth, timeout)',
+    ]);
+  });
+
+  it('gives a reason for every copy it refuses', () => {
+    const portable = server({ control: { canEdit: true } as McpServer['control'] });
+    const readOnly = server({ control: { canEdit: false } as McpServer['control'] });
+    expect(copyBlockReason(target({ canAddServers: true }), portable)).toBeNull();
+    expect(copyBlockReason(target({ canAddServers: true }), readOnly)).toMatch(/only show/);
+    expect(copyBlockReason(target({ canAddServers: false }), portable)).toMatch(/does not know/);
+    expect(copyBlockReason(target({ parseError: 'bad' }), portable)).toMatch(/parse/);
+  });
+
+  it('tells a direct copy from a conversion', () => {
+    const json = target({ format: 'json', dialect: 'mcp-servers' });
+    const toml = target({ format: 'toml', dialect: 'codex' });
+    expect(copyKind(json, json)).toMatch(/^Direct copy/);
+    expect(copyKind(json, toml)).toBe('Converted from JSON (mcp-servers) to TOML (codex)');
+  });
+
+  it('lists agents that have no config file', () => {
+    const agents = [
+      { label: 'Zed', configs: [] },
+      { label: 'Codex', configs: [target({})] },
+    ];
+    expect(unavailableAgents({ agents } as unknown as ScanResult).map((a) => a.label)).toEqual([
+      'Zed',
+    ]);
   });
 });
 

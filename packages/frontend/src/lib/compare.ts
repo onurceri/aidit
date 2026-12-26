@@ -111,6 +111,37 @@ export function serversEqual(a: McpServer, b: McpServer): boolean {
   return differingFields(a, b).length === 0;
 }
 
+/** Agents that can't take part in a copy, with the reason. */
+export function unavailableAgents(scanResult: ScanResult): { label: string; reason: string }[] {
+  return scanResult.agents
+    .filter((agent) => agent.configs.length === 0)
+    .map((agent) => ({ label: agent.label, reason: 'no config file found' }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Why `server` can't be written into `config`, or null when it can. */
+export function copyBlockReason(config: ConfigResult, server: McpServer): string | null {
+  if (config.parseError) return "the destination file doesn't parse";
+  if (!config.canAddServers) return 'aidit does not know how the destination stores MCP servers';
+  if (!toServerInput(server)) return 'aidit can only show this kind of entry';
+  return null;
+}
+
+/** Whether the entry is written as it is or in the other file's own layout. */
+export function copyKind(from: ConfigResult, to: ConfigResult): string {
+  const layout = (config: ConfigResult) =>
+    `${config.format.toUpperCase()}${config.dialect ? ` (${config.dialect})` : ''}`;
+  return layout(from) === layout(to)
+    ? `Direct copy, both files use ${layout(to)}`
+    : `Converted from ${layout(from)} to ${layout(to)}`;
+}
+
+/** Two entries in one common form, so a diff shows changes in meaning and not in layout. */
+export function comparableEntry(server: McpServer): Record<string, unknown> {
+  const { name: _name, ...input } = toServerInput(server) ?? { name: '', ...server.raw };
+  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+}
+
 export function canCopyServerToConfig(
   config: ConfigResult | null,
   server: McpServer | null,
@@ -118,6 +149,13 @@ export function canCopyServerToConfig(
   if (!config?.canAddServers || !server) return false;
   return toServerInput(server) !== null;
 }
+
+/** Entry fields that some dialect reads into the common form. The rest stay behind in a copy. */
+const COPIED_FIELDS = new Set(
+  'name type transport command cmd args env envs environment url serverUrl httpUrl uri headers http_headers requestOptions enabled disabled'.split(
+    ' ',
+  ),
+);
 
 /** What writing `server` into `target` would drop, per the target's dialect capabilities. */
 export function getCopyLosses(server: McpServer, target: ConfigResult): string[] {
@@ -135,6 +173,8 @@ export function getCopyLosses(server: McpServer, target: ConfigResult): string[]
   if (Object.keys(server.headers ?? {}).length > 0 && kept?.headers === false) {
     losses.push('HTTP headers');
   }
+  const extra = Object.keys(server.raw ?? {}).filter((key) => !COPIED_FIELDS.has(key));
+  if (extra.length > 0) losses.push(`other settings (${extra.sort().join(', ')})`);
   if (!server.enabled && !target.canToggleServers) {
     losses.push('disabled state');
   }

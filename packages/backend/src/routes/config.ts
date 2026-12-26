@@ -330,6 +330,15 @@ router.get('/:pathEntryId/history/:writeLogId', (req, res) => {
 router.post('/:pathEntryId/history/:writeLogId/restore', (req, res) => {
   const { pathEntryId, writeLogId } = req.params;
 
+  const { expectedLastModified } = (req.body ?? {}) as { expectedLastModified?: unknown };
+  if (expectedLastModified !== undefined && typeof expectedLastModified !== 'string') {
+    res.status(400).json({
+      error: 'invalid_body',
+      message: '"expectedLastModified" must be a string when provided',
+    });
+    return;
+  }
+
   const cwd = requestCwd(req);
   const resolved = resolveConfigLocation(pathEntryId, cwd);
   if (!resolved.ok) {
@@ -349,7 +358,8 @@ router.post('/:pathEntryId/history/:writeLogId/restore', (req, res) => {
   }
 
   try {
-    res.status(200).json(safeWrite(pathEntryId, entry.content_after, 'restore', cwd));
+    const options = { expectedLastModified };
+    res.status(200).json(safeWrite(pathEntryId, entry.content_after, 'restore', cwd, options));
   } catch (err) {
     sendWriteError(res, err, 'restore_failed');
   }

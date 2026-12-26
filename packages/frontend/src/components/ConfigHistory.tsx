@@ -24,12 +24,15 @@ import {
   type WriteLogHistoryEntry,
   type ConfigHistoryDetail,
 } from '../api/client';
+import { isConflictError } from '../lib/errors';
 import { relativeTime } from '../lib/time';
 
 interface ConfigHistoryProps {
   pathEntryId: string;
   configLabel: string;
   language: ComponentProps<typeof JsonEditor>['language'];
+  /** Version currently on disk, as last scanned. */
+  lastModified: string;
   onClose: () => void;
   onRestoreComplete: () => void;
 }
@@ -106,6 +109,7 @@ export function ConfigHistory({
   pathEntryId,
   configLabel,
   language,
+  lastModified,
   onClose,
   onRestoreComplete,
 }: ConfigHistoryProps) {
@@ -123,7 +127,9 @@ export function ConfigHistory({
     oldLabel: string;
     newLabel: string;
   } | null>(null);
-  const [restoreTarget, setRestoreTarget] = useState<number | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<{ id: number; lastModified: string } | null>(
+    null,
+  );
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
@@ -212,13 +218,14 @@ export function ConfigHistory({
     setRestoring(true);
     setRestoreError(null);
     try {
-      await restoreHistory(pathEntryId, restoreTarget);
+      await restoreHistory(pathEntryId, restoreTarget.id, restoreTarget.lastModified);
       addToast('success', 'Config restored successfully');
       setRestoreTarget(null);
       setViewState('timeline');
       onRestoreComplete();
       await loadEntries();
     } catch (err) {
+      if (isConflictError(err)) onRestoreComplete();
       setRestoreError(err instanceof Error ? err.message : 'Restore failed');
       setRestoreTarget(null);
     } finally {
@@ -407,7 +414,7 @@ export function ConfigHistory({
               </div>
 
               <button
-                onClick={() => setRestoreTarget(detailEntry.id)}
+                onClick={() => setRestoreTarget({ id: detailEntry.id, lastModified })}
                 disabled={restoring}
                 className="btn-primary w-full"
               >

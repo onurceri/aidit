@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { resolve as resolveNodePath, dirname, extname, join, basename } from 'node:path';
-import { getAgentInfo } from '../registry/agents.js';
+import { AGENTS, getAgentInfo } from '../registry/agents.js';
 import { getEnabledPaths, type ResolvedPathEntry } from '../registry/pathRegistry.js';
 import {
   isLinkedSkillPath,
@@ -29,6 +29,7 @@ import {
   type SafeSkillWriteOptions,
   type SkillBackupEntry,
 } from '../writer/skillsWriter.js';
+import { missingFolders, recordCreation } from '../writer/undoCreate.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -197,7 +198,11 @@ router.get('/destinations', (req, res) => {
       exists: existsSync(entryBase(entry)),
     }));
 
-  res.status(200).json({ destinations });
+  // Say which tools can't be chosen instead of leaving them out silently.
+  const covered = new Set(destinations.map((destination) => destination.agentId));
+  const unavailable = AGENTS.filter((agent) => !covered.has(agent.id)).map((agent) => agent.label);
+
+  res.status(200).json({ destinations, unavailable });
 });
 
 router.get('/file', (req, res) => {
@@ -334,6 +339,8 @@ router.post('/file', (req, res) => {
   }
 
   try {
+    const existed = existsSync(target.realPath);
+    const folders = existed ? [] : missingFolders([target.realPath]);
     const result = safeWriteSkillFile(resolvedPath, content, {
       ...options,
       realPath: target.realPath,
@@ -345,6 +352,7 @@ router.post('/file', (req, res) => {
       lastModified: result.lastModified,
       contentHash: result.contentHash,
       backupPath: result.backupPath,
+      undoId: existed ? null : recordCreation([result.realPath], folders),
     });
   } catch (err) {
     sendSkillError(res, err, 'write_failed');
@@ -857,6 +865,8 @@ router.post('/copy', (req, res) => {
     // changes made after the preview was loaded.
     let backupPath: string | null;
     let assets: Record<string, unknown> = {};
+    const written = plan ? plan.files.map((file) => file.realPath) : [target.realPath];
+    const folders = anyExists ? [] : missingFolders(written);
     if (plan) {
       const copied = executeFolderCopy(plan, options);
       backupPath = copied.find((file) => file.path === 'SKILL.md')?.backupPath ?? null;
@@ -875,6 +885,7 @@ router.post('/copy', (req, res) => {
       lastModified: statSync(target.realPath).mtime.toISOString(),
       contentHash: hashContent(content),
       backupPath,
+      undoId: anyExists ? null : recordCreation(written, folders),
       copiedFrom: source.sourcePath,
       skill: {
         name: info.name,

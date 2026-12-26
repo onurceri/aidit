@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Copy, Loader, X } from 'lucide-react';
 import type { SkillFile } from '../../api/client';
+import { useOfferUndo } from '../../context/UndoContext';
 import { useToast } from '../../context/ToastContext';
 import { ConfirmModal } from '../ConfirmModal';
 import { copySkill, SkillApiError, type CopyResult } from '../../lib/skillsApi';
@@ -23,6 +24,8 @@ interface CopySkillDialogProps {
   /** Folder that holds the skill, so another one is preselected. */
   sourceDir: string;
   destinations: SkillDestination[];
+  /** Tools that can't be chosen because no skills folder is registered for them. */
+  unavailable: string[];
   data: SkillsData | null;
   onClose: () => void;
   onCopied: (result: CopyResult) => void;
@@ -32,12 +35,14 @@ export function CopySkillDialog({
   skill,
   sourceDir,
   destinations,
+  unavailable,
   data,
   onClose,
   onCopied,
 }: CopySkillDialogProps) {
   const titleId = useId();
   const { addToast } = useToast();
+  const offerUndo = useOfferUndo();
   const [chosenDir, setChosenDir] = useState('');
   const [name, setName] = useState(() => defaultSlugForSkill(skill));
   const [includeAssets, setIncludeAssets] = useState(false);
@@ -88,8 +93,11 @@ export function CopySkillDialog({
         ...(preview.destination.requiresGlobalConfirm ? { confirmGlobal: true as const } : {}),
       });
       const skipped = result.skipped?.length ?? 0;
-      if (skipped > 0) addToast('warning', `Skill copied; ${skipped} file(s) were skipped`);
-      else addToast('success', 'Skill copied');
+      offerUndo(
+        skipped > 0 ? `Skill copied; ${skipped} file(s) were skipped` : 'Skill copied',
+        result.undoId,
+        result.path,
+      );
       onCopied(result);
     } catch (err) {
       if (isConflictError(err)) {
@@ -241,6 +249,18 @@ export function CopySkillDialog({
               ) : null}
 
               {preview ? <CopyPreviewView preview={preview} /> : null}
+
+              {unavailable.length > 0 ? (
+                <details className="text-xs text-fg-2">
+                  <summary className="cursor-pointer">
+                    {unavailable.length} tools can&apos;t be chosen
+                  </summary>
+                  <p className="mt-1">
+                    No skills folder is registered for them in Settings → Paths, so aidit does not
+                    know where to install a skill: {unavailable.join(', ')}.
+                  </p>
+                </details>
+              ) : null}
             </>
           )}
         </div>

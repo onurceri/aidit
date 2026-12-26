@@ -7,9 +7,11 @@ import { isConflictError } from '../lib/errors';
 export interface PendingCopy {
   serverName: string;
   server: McpServer;
-  existing: McpServer | null;
   fromConfig: ConfigResult;
   toConfig: ConfigResult;
+  /** Agent and scope of each file. */
+  fromLabel: string;
+  toOwner: string;
   toLabel: string;
   losses: string[];
 }
@@ -40,27 +42,31 @@ export function useServerCopy(refresh: () => Promise<void>) {
     server: McpServer | undefined,
     to: ConfigResult,
     expectedLastModified: string,
+    name = server?.name,
   ) => {
     const input = server ? toServerInput(server) : null;
     if (!input) throw new Error('Server cannot be copied to another config');
+    const targetName = name ?? input.name;
+    // A name the preview showed as free must still be free when it is written.
+    const create = !to.mcpServers.some((s) => s.name === targetName);
     return changeServer(
       to.pathEntryId,
-      { op: 'upsert', server: input, trigger: 'sync' },
+      { op: 'upsert', server: { ...input, name: targetName }, create, trigger: 'sync' },
       expectedLastModified,
       to.absolutePath,
     );
   };
 
-  const copy = async ({ serverName, server, toConfig, toLabel }: PendingCopy) => {
+  const copy = async ({ serverName, server, toConfig, toLabel }: PendingCopy, name: string) => {
     setCopyingServer(serverName);
     try {
-      await upsert(server, toConfig, toConfig.lastModified);
+      await upsert(server, toConfig, toConfig.lastModified, name);
       setErrors((prev) => {
         const next = new Map(prev);
         next.delete(serverName);
         return next;
       });
-      addToast('success', `Copied "${serverName}" to ${toLabel}`);
+      addToast('success', `Copied "${name}" to ${toLabel}`);
       await refresh();
     } catch (err) {
       setErrors((prev) => new Map(prev).set(serverName, errorMessage(err)));

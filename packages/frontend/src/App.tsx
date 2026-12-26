@@ -16,6 +16,7 @@ import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-do
 import { WsProvider } from './context/WsContext';
 import { ScanProvider } from './context/ScanContext';
 import { ToastProvider } from './context/ToastContext';
+import { UndoProvider } from './context/UndoContext';
 import { useScan } from './hooks/useScan';
 import { useWatcher } from './hooks/useWatcher';
 import { LiveIndicator } from './components/LiveIndicator';
@@ -241,7 +242,9 @@ export function App() {
       <ToastProvider>
         <WsProvider>
           <ScanProvider>
-            <AppShell />
+            <UndoProvider>
+              <AppShell />
+            </UndoProvider>
           </ScanProvider>
         </WsProvider>
       </ToastProvider>

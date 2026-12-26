@@ -24,6 +24,7 @@ import {
   getCopyLosses,
   groupCompared,
   shortNames,
+  unavailableAgents,
   type ComparedServer,
 } from '../lib/compare';
 import { displayPath } from '../lib/paths';
@@ -103,10 +104,11 @@ export function DiffSync() {
       setPendingCopy({
         serverName: row.name,
         server,
-        existing: row[to],
         fromConfig: sides[from].config,
         toConfig: sides[to].config,
+        fromLabel: `${sides[from].owner} · ${sides[from].scopeLabel}`,
         toLabel: names[to],
+        toOwner: `${sides[to].owner} · ${sides[to].scopeLabel}`,
         losses: getCopyLosses(server, sides[to].config),
       });
     };
@@ -212,6 +214,7 @@ export function DiffSync() {
       <div className="space-y-8">
         <FileSelectors
           fileOptions={fileOptions}
+          unavailable={unavailableAgents(scanResult)}
           leftKey={leftKey}
           rightKey={rightKey}
           onChange={(nextLeft, nextRight) => {
@@ -241,9 +244,9 @@ export function DiffSync() {
         <CopyDialog
           pendingCopy={pendingCopy}
           busy={copyingServer !== null}
-          onConfirm={() => {
+          onConfirm={(name) => {
             setPendingCopy(null);
-            void copy(pendingCopy);
+            void copy(pendingCopy, name);
           }}
           onCancel={() => setPendingCopy(null)}
         />

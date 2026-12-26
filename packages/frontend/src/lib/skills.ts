@@ -27,6 +27,8 @@ export interface CopyFileEntry {
   path: string;
   size: number;
   exists: boolean;
+  /** The destination already has the same content. */
+  unchanged?: boolean;
 }
 
 export interface SkippedEntry {
