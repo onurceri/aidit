@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useRef } from 'react';
 import type { OnMount } from '@monaco-editor/react';
 import { Loader, Check, AlertTriangle } from 'lucide-react';
 import { MonacoEditor } from './MonacoEditor';
@@ -7,7 +7,7 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 interface JsonEditorProps {
   content: string;
-  language?: 'json' | 'yaml' | 'toml' | 'ini';
+  language?: 'json' | 'jsonc' | 'yaml' | 'toml' | 'ini';
   readOnly?: boolean;
   onSave?: (content: string) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
@@ -31,6 +31,8 @@ export function JsonEditor({
   const savingRef = useRef(false);
   const submittedRef = useRef('');
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Monaco picks the JSON rules by model path, so each editor gets its own.
+  const modelPath = `editor-${useId().replace(/\W/g, '')}.${language}`;
 
   onSaveRef.current = onSave;
   onDirtyChangeRef.current = onDirtyChange;
@@ -138,7 +140,8 @@ export function JsonEditor({
       <div className="rounded-md border border-border overflow-hidden">
         <MonacoEditor
           height={height}
-          language={language}
+          path={modelPath}
+          language={language === 'jsonc' ? 'json' : language}
           value={editorContent}
           theme={editorTheme}
           onChange={(value) => {

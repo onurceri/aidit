@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback, useId, type ComponentProps } from 'react';
 import {
   X,
   Loader,
@@ -29,6 +29,7 @@ import { relativeTime } from '../lib/time';
 interface ConfigHistoryProps {
   pathEntryId: string;
   configLabel: string;
+  language: ComponentProps<typeof JsonEditor>['language'];
   onClose: () => void;
   onRestoreComplete: () => void;
 }
@@ -104,6 +105,7 @@ function formatTimestamp(iso: string): string {
 export function ConfigHistory({
   pathEntryId,
   configLabel,
+  language,
   onClose,
   onRestoreComplete,
 }: ConfigHistoryProps) {
@@ -387,6 +389,7 @@ export function ConfigHistory({
                 <div className="card overflow-hidden">
                   <JsonEditor
                     content={maskSecretsInText(detailEntry.contentBefore || '')}
+                    language={language}
                     readOnly={true}
                   />
                 </div>
@@ -397,6 +400,7 @@ export function ConfigHistory({
                 <div className="card overflow-hidden">
                   <JsonEditor
                     content={maskSecretsInText(detailEntry.contentAfter)}
+                    language={language}
                     readOnly={true}
                   />
                 </div>

@@ -5,6 +5,7 @@
 import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import 'monaco-editor/language/json/monaco.contribution.js';
+import { jsonDefaults } from 'monaco-editor/languages/features/json/register.js';
 import 'monaco-editor/languages/definitions/yaml/register.js';
 import 'monaco-editor/languages/definitions/ini/register.js';
 import 'monaco-editor/languages/definitions/markdown/register.js';
@@ -16,5 +17,18 @@ self.MonacoEnvironment = {
     return label === 'json' ? new JsonWorker() : new EditorWorker();
   },
 };
+
+// JSONC files allow comments and trailing commas, as the backend does. Editors mark such a
+// model with a `.jsonc` path; every other JSON model stays strict.
+jsonDefaults.setDiagnosticsOptions({
+  validate: true,
+  schemas: [
+    {
+      uri: 'aidit://schemas/jsonc',
+      fileMatch: ['*.jsonc'],
+      schema: { allowComments: true, allowTrailingCommas: true },
+    },
+  ],
+});
 
 loader.config({ monaco });
