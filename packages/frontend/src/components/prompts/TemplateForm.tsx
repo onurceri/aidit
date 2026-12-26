@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { fillTemplate, missingVariables, templateVariables } from '../../lib/template';
+import { fillParts, fillTemplate, missingVariables, templateVariables } from '../../lib/template';
 import { CopyTextButton } from '../text/CopyTextButton';
 
 /**
@@ -52,7 +52,15 @@ export function TemplateForm({ text }: { text: string }) {
         aria-label="Prompt text"
         className="whitespace-pre-wrap break-words rounded-md border border-border bg-surface-2 p-4 font-mono text-xs text-fg"
       >
-        {filled}
+        {fillParts(text, values).map((part, index) =>
+          part.filled ? (
+            <span key={index} className="font-semibold text-[var(--ok)]">
+              {part.text}
+            </span>
+          ) : (
+            part.text
+          ),
+        )}
       </pre>
     </div>
   );

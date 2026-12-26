@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fillTemplate, missingVariables, templateVariables } from './template';
+import { fillParts, fillTemplate, missingVariables, templateVariables } from './template';
 
 const TEXT = '{{branch}} dalını {{focus}} açısından incele. Sonuçta {{branch}} adını belirt.';
 const VALUES = { branch: 'feature/payments', focus: 'hata yönetimi' };
@@ -19,6 +19,13 @@ describe('templates', () => {
   it('treats blank values as missing', () => {
     expect(missingVariables(TEXT, { ...VALUES, focus: '  ' })).toEqual(['focus']);
     expect(missingVariables(TEXT, VALUES)).toEqual([]);
+  });
+
+  it('marks only the typed values', () => {
+    const marked = fillParts('Use {{language}} for {{ task }}.', { language: 'Go' });
+    expect(marked.filter((part) => part.filled).map((part) => part.text)).toEqual(['Go']);
+    expect(marked.map((part) => part.text).join('')).toBe('Use Go for {{ task }}.');
+    expect(fillTemplate('{{constructor}}', {})).toBe('{{constructor}}');
   });
 
   it('knows Turkish names and leaves other braces alone', () => {

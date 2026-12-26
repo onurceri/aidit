@@ -9,6 +9,10 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
 
+### Changed
+
+- On the Prompts page, the words you fill in are shown in green in the prompt preview. The copied text stays plain.
+
 ### Fixed
 
 - A notice with a long file path no longer pushes its buttons outside the box.
