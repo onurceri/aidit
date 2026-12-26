@@ -9,6 +9,8 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
 ### Changed
 
 - On the Prompts page, the words you fill in are shown in green in the prompt preview. The copied text stays plain.
@@ -190,7 +192,8 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - Safe writes with per-file backups, validation, and atomic replace; config history and restore.
 - `aidit start` and `aidit scan` CLI commands.
 
-[Unreleased]: https://github.com/onurceri/aidit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/onurceri/aidit/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/onurceri/aidit/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/onurceri/aidit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/onurceri/aidit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/onurceri/aidit/compare/27e1ee64f4eee9652e0e517860cac91f44669bd3...v0.2.0
