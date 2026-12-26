@@ -6,8 +6,8 @@
 class Aidit < Formula
   desc "Local dashboard for managing MCP servers and skills across AI coding agents"
   homepage "https://github.com/onurceri/aidit"
-  url "https://registry.npmjs.org/aidit/-/aidit-0.2.0.tgz"
-  sha256 "4e04c87aa234bcece0db73025255a367f490d2b2ee3fe10ebe55b453b23bdb56"
+  url "https://registry.npmjs.org/aidit/-/aidit-0.4.0.tgz"
+  sha256 "4f09145f7a81a7f296701bb988e917b7f8d0a21b1f5266fe20af77af1a85596d"
   license "MIT"
 
   # Requires Node.js >= 22.13 (built-in node:sqlite).
