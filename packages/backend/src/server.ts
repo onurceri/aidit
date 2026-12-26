@@ -1,5 +1,4 @@
 import http from 'node:http';
-import path from 'node:path';
 import { existsSync } from 'node:fs';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
@@ -37,6 +36,11 @@ export function createServer(options: ServerOptions = {}): {
   }
   app.use(requestGuard(security));
   app.use(express.json({ limit: '5mb' }));
+  // Routes read fields off the body, which Express leaves undefined when there is none.
+  app.use((req, _res, next) => {
+    req.body ??= {};
+    next();
+  });
 
   if (options.token) {
     // Only the API is protected; the SPA shell and assets must load so the
@@ -61,7 +65,7 @@ export function createServer(options: ServerOptions = {}): {
     const distPath = options.frontendDistPath;
     if (existsSync(distPath)) {
       app.use(express.static(distPath, { setHeaders }));
-      app.get('*', (_req: Request, res: Response, next: NextFunction) => {
+      app.get('/{*splat}', (_req: Request, res: Response, next: NextFunction) => {
         if (
           _req.path.startsWith('/api/') ||
           _req.path.startsWith('/ws/') ||
@@ -74,7 +78,8 @@ export function createServer(options: ServerOptions = {}): {
           next();
           return;
         }
-        res.sendFile(path.join(distPath, 'index.html'));
+        // With `root`, dot folders above the app (e.g. ~/.npm) don't count as dotfiles.
+        res.sendFile('index.html', { root: distPath });
       });
     }
   }
