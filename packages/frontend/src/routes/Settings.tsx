@@ -419,8 +419,8 @@ export function Settings() {
         </section>
 
         <section className="card p-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-48 flex-1">
               <h2 className="text-sm font-semibold text-fg">Path registry</h2>
               <p className="mt-1 text-sm text-fg-2">
                 {entries.length} entries · {builtinCount} built-in · {userCount} user
@@ -452,7 +452,7 @@ export function Settings() {
           <h2 className="text-sm font-semibold text-fg mb-4">Backups</h2>
 
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="label">Backup retention</label>
                 <input

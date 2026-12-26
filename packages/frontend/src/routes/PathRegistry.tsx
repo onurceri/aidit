@@ -301,7 +301,7 @@ export function PathRegistry() {
             <ArrowLeft className="w-3.5 h-3.5" />
             Settings
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button onClick={handleExport} className="btn-secondary btn-sm">
               <Download className="w-3.5 h-3.5" />
               Export
@@ -450,7 +450,7 @@ export function PathRegistry() {
               ) : null}
             </div>
 
-            <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="flex flex-wrap justify-between gap-4 mb-4">
               <div>
                 <label className="label">Type</label>
                 <div className="flex gap-1 p-0.5 rounded-md border border-border bg-surface-2 w-fit">

@@ -194,7 +194,7 @@
   .btn-ghost,
   .btn-danger,
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-sm font-medium
+    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-sm font-medium whitespace-nowrap
       border border-transparent transition-colors
       focus:outline-hidden focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-1 focus-visible:ring-offset-bg
       disabled:opacity-50 disabled:cursor-not-allowed;
