@@ -25,9 +25,11 @@
   <a href="https://github.com/onurceri/aidit/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
 
-Watch aidit in action:
+<p align="center">
+  <a href="https://github.com/onurceri/aidit#readme">Watch aidit in action on GitHub</a>
+</p>
 
-https://github.com/user-attachments/assets/062bb40c-5047-4853-a9cb-ce16b1dde83c
+<video src="https://github.com/user-attachments/assets/062bb40c-5047-4853-a9cb-ce16b1dde83c" controls width="880"></video>
 
 <p align="center">
   <picture>
