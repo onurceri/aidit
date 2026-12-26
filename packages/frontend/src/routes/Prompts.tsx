@@ -189,7 +189,7 @@ export function Prompts() {
             <PromptList
               view={view}
               items={items}
-              total={view === 'library' ? data.library.length : data.commands.length}
+              counts={{ library: data.library.length, commands: data.commands.length }}
               query={query}
               scope={scope}
               activeId={current?.id ?? null}

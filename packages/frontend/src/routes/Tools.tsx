@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Activity, FileJson, KeyRound, Layers, Loader, Rocket, AlertTriangle } from 'lucide-react';
 import { Page, EmptyState } from '../components/Layout';
+import { useToast } from '../context/ToastContext';
 import { useScan } from '../hooks/useScan';
 import { getTargetConfigs, diagnosticId, type TargetConfig } from '../lib/targetConfigs';
 import type { DiagnosticServerPayload, ReadinessReport } from '../lib/diagnosticsApi';
@@ -44,6 +45,7 @@ function buildDiagnosticPayload(configs: TargetConfig[]): DiagnosticServerPayloa
 
 export function Tools() {
   const { scanResult, loading, error } = useScan();
+  const { addToast } = useToast();
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((item) => item.id === params.get('tab'))?.id ?? 'onboarding';
   const setTab = (next: ToolsTab) => setParams({ tab: next }, { replace: true });
@@ -69,12 +71,18 @@ export function Tools() {
     try {
       const result = await runReadinessDiagnostics(buildDiagnosticPayload(configs));
       setReport(result);
+      // The checks take a few milliseconds and often return the same report, so say that they ran.
+      const { total, ok, warn, error: failed } = result.summary;
+      addToast(
+        'success',
+        `Checked ${total} server${total === 1 ? '' : 's'}: ${ok} ready, ${warn} warning${warn === 1 ? '' : 's'}, ${failed} error${failed === 1 ? '' : 's'}`,
+      );
     } catch (err) {
       setDiagnosticsError(err instanceof Error ? err.message : 'Diagnostics failed');
     } finally {
       setDiagnosticsLoading(false);
     }
-  }, [configs]);
+  }, [configs, addToast]);
 
   const description =
     'Local diagnostics, guided setup, MCP templates, portable profiles and exposed keys';

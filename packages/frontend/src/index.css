@@ -45,6 +45,8 @@
 }
 
 :root {
+  /* Native parts, such as open dropdowns, checkboxes and date pickers, follow the theme. */
+  color-scheme: light;
   --bg: #ffffff;
   --surface: #ffffff;
   --surface-2: #fafafa;
@@ -60,12 +62,14 @@
   --ok: #16a34a;
   --warn: #d97706;
   --err: #dc2626;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .dark {
+  color-scheme: dark;
   --bg: #0a0a0a;
   --surface: #111111;
   --surface-2: #161616;
@@ -81,6 +85,7 @@
   --ok: #4ade80;
   --warn: #fbbf24;
   --err: #f87171;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -128,6 +133,11 @@
     font-family: inherit;
     font-size: inherit;
     color: inherit;
+  }
+
+  input[type='checkbox'] {
+    @apply h-3.5 w-3.5 flex-shrink-0;
+    accent-color: var(--fg);
   }
 
   button {
@@ -220,8 +230,63 @@
       focus:outline-hidden focus:border-fg
       disabled:opacity-50;
   }
+  .select {
+    @apply appearance-none truncate pr-8 bg-no-repeat;
+    background-image: var(--select-arrow);
+    background-position: right 10px center;
+    background-size: 14px;
+  }
+  /* Draws the open list in the app's style. Browsers without it show the system menu. */
+  @supports (appearance: base-select) {
+    .select,
+    .select::picker(select) {
+      appearance: base-select;
+    }
+    .select {
+      @apply block;
+      align-content: center;
+      /* Keeps long text out from under the arrow. */
+      overflow: clip;
+      overflow-clip-margin: content-box;
+    }
+    .select::picker-icon {
+      display: none;
+    }
+    .select::picker(select) {
+      @apply my-1 rounded-md border border-border bg-surface p-1 text-fg shadow-md;
+      position-try-order: normal;
+      width: max-content;
+      min-width: anchor-size(width);
+      max-width: min(36rem, calc(100vw - 2rem));
+      max-height: 20rem;
+    }
+    .select option {
+      @apply flex min-h-7 items-center gap-2 rounded px-2 py-1 text-xs;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .select option:hover,
+    .select option:focus-visible {
+      @apply bg-hover outline-hidden;
+    }
+    .select option:checked {
+      @apply bg-surface-3 font-medium;
+    }
+    .select option:disabled {
+      @apply bg-transparent text-fg-3;
+    }
+    .select option::checkmark {
+      display: none;
+    }
+    .select optgroup {
+      @apply text-[11px] font-medium text-fg-3;
+    }
+    .select optgroup option:enabled {
+      @apply text-fg;
+    }
+  }
   .input-sm {
-    @apply h-7 px-2 text-xs;
+    @apply h-7 py-0 pl-2 text-xs;
   }
   .label {
     @apply block text-xs font-medium text-fg-2 mb-1.5;
@@ -460,7 +525,6 @@
 }
 .md-surface input[type='checkbox'] {
   margin-right: 0.5em;
-  accent-color: var(--fg);
 }
 .md-surface li::marker {
   color: var(--fg-3);

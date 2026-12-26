@@ -101,7 +101,7 @@ export function HistorySettings() {
           void ask({ maxOperations: Number(operations), maxMegabytes: Number(megabytes) });
         }}
       >
-        <label className="label">
+        <label className="label mb-0">
           Changes to keep
           <input
             type="number"
@@ -110,10 +110,10 @@ export function HistorySettings() {
             required
             value={operations}
             onChange={(event) => setOperations(event.target.value)}
-            className="input mt-1"
+            className="input mt-1 h-8"
           />
         </label>
-        <label className="label">
+        <label className="label mb-0">
           Size limit (MB)
           <input
             type="number"
@@ -122,7 +122,7 @@ export function HistorySettings() {
             required
             value={megabytes}
             onChange={(event) => setMegabytes(event.target.value)}
-            className="input mt-1"
+            className="input mt-1 h-8"
           />
         </label>
         <button type="submit" disabled={!changed} className="btn-primary">

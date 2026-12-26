@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FolderGit2,
 } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
 import { useScan } from '../hooks/useScan';
 import type { AgentResult } from '../api/client';
 import { getAgentIcon } from '../lib/icons';
@@ -159,6 +160,7 @@ function MissingChip({ agent }: { agent: AgentResult }) {
 
 export function Overview() {
   const { scanResult, loading, error, lastScanned, refresh } = useScan();
+  const { addToast } = useToast();
   const [query, setQuery] = useState('');
   const [showMissing, setShowMissing] = useState(false);
 
@@ -192,6 +194,18 @@ export function Overview() {
     };
   }, [agents]);
 
+  // A scan takes a few milliseconds and often changes nothing on screen, so say that it ran.
+  const rescan = async () => {
+    const result = await refresh();
+    if (!result) return;
+    const detected = result.agents.filter((a) => a.found);
+    const servers = detected.reduce((n, a) => n + statsFor(a).servers, 0);
+    addToast(
+      'success',
+      `Scan finished: ${detected.length} agent${detected.length === 1 ? '' : 's'}, ${servers} MCP server${servers === 1 ? '' : 's'}`,
+    );
+  };
+
   const searching = query.trim().length > 0;
   const missingOpen = showMissing || (searching && missing.length > 0);
 
@@ -214,7 +228,7 @@ export function Overview() {
               className="input h-8 w-64 pl-8"
             />
           </label>
-          <button onClick={refresh} disabled={loading} className="btn-secondary">
+          <button onClick={() => void rescan()} disabled={loading} className="btn-secondary">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Re-scan
           </button>

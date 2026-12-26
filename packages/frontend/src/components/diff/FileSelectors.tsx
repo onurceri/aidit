@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { ArrowRightLeft, ChevronDown, FileCode } from 'lucide-react';
+import { ArrowRightLeft, FileCode } from 'lucide-react';
 import type { FileOption } from '../../lib/compare';
 import { getAgentIcon } from '../../lib/icons';
 
@@ -27,7 +27,7 @@ function FileSelect({ label, options, unavailable, value, onChange }: FileSelect
         <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-2" />
         <select
           id={id}
-          className="select h-10 appearance-none truncate pl-9 pr-9"
+          className="select h-10 pl-9"
           value={value}
           title={selected?.config.absolutePath}
           onChange={(e) => onChange(e.target.value)}
@@ -48,7 +48,6 @@ function FileSelect({ label, options, unavailable, value, onChange }: FileSelect
             </optgroup>
           ) : null}
         </select>
-        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-2" />
       </div>
     </div>
   );

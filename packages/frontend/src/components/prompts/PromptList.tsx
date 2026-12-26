@@ -10,7 +10,7 @@ export const isCommand = (item: PromptItem): item is CommandEntry => 'invocation
 interface PromptListProps {
   view: PromptView;
   items: PromptItem[];
-  total: number;
+  counts: Record<PromptView, number>;
   query: string;
   scope: ScopeFilter;
   activeId: string | null;
@@ -21,7 +21,7 @@ interface PromptListProps {
 }
 
 export function PromptList(props: PromptListProps) {
-  const { view, items, total, query, scope, activeId } = props;
+  const { view, items, counts, query, scope, activeId } = props;
   return (
     <>
       <div className="space-y-2 border-b border-border p-3">
@@ -35,6 +35,7 @@ export function PromptList(props: PromptListProps) {
               className={`segment flex-1 justify-center ${view === value ? 'segment-active' : ''}`}
             >
               {value === 'library' ? 'Library' : 'Commands'}
+              <span className="text-fg-3 tabular-nums">{counts[value]}</span>
             </button>
           ))}
         </div>
@@ -60,7 +61,7 @@ export function PromptList(props: PromptListProps) {
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {items.length === 0 ? (
           <p className="px-2.5 py-6 text-xs text-fg-3">
-            {total > 0
+            {counts[view] > 0
               ? 'Nothing matches this search.'
               : view === 'library'
                 ? 'No prompts yet.'

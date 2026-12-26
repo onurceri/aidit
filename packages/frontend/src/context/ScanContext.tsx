@@ -61,7 +61,8 @@ export interface ScanContextValue {
   loading: boolean;
   error: string | null;
   lastScanned: string | null;
-  refresh: () => Promise<void>;
+  /** Resolves with the new result, or null when the scan failed. */
+  refresh: () => Promise<ScanResult | null>;
 }
 
 export const ScanContext = createContext<ScanContextValue | null>(null);
@@ -69,22 +70,23 @@ export const ScanContext = createContext<ScanContextValue | null>(null);
 export function ScanProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(scanReducer, initialState);
   const mountedRef = useRef(false);
-  const activeRef = useRef<Promise<void> | null>(null);
+  const activeRef = useRef<Promise<ScanResult | null> | null>(null);
   const pendingRef = useRef(false);
-  const waitersRef = useRef<Array<() => void>>([]);
+  const waitersRef = useRef<Array<(result: ScanResult | null) => void>>([]);
   const requestSeqRef = useRef(0);
   const initialFetchRef = useRef(false);
 
-  const fetchOnce = useCallback(async () => {
+  const fetchOnce = useCallback(async (): Promise<ScanResult | null> => {
     const seq = ++requestSeqRef.current;
     dispatch({ type: 'FETCH_START' });
     try {
       const result = await fetchScan();
-      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return null;
       setHomeDir(result.homeDir);
       dispatch({ type: 'FETCH_SUCCESS', payload: result });
+      return result;
     } catch (err) {
-      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+      if (!mountedRef.current || seq !== requestSeqRef.current) return null;
       const message =
         err instanceof ApiError
           ? err.message
@@ -92,31 +94,34 @@ export function ScanProvider({ children }: { children: ReactNode }) {
             ? err.message
             : 'Failed to fetch scan results';
       dispatch({ type: 'FETCH_ERROR', payload: message });
+      return null;
     }
   }, []);
 
-  const refresh = useCallback((): Promise<void> => {
-    if (!mountedRef.current) return Promise.resolve();
+  const refresh = useCallback((): Promise<ScanResult | null> => {
+    if (!mountedRef.current) return Promise.resolve(null);
 
     if (activeRef.current) {
       // Coalesce any number of refreshes during a fetch into a single trailing fetch.
       pendingRef.current = true;
-      return new Promise<void>((resolve) => {
+      return new Promise((resolve) => {
         waitersRef.current.push(resolve);
       });
     }
 
     const run = (async () => {
+      let result: ScanResult | null = null;
       try {
         do {
           pendingRef.current = false;
-          await fetchOnce();
+          result = await fetchOnce();
         } while (pendingRef.current && mountedRef.current);
+        return result;
       } finally {
         activeRef.current = null;
         const waiters = waitersRef.current;
         waitersRef.current = [];
-        for (const resolve of waiters) resolve();
+        for (const resolve of waiters) resolve(result);
       }
     })();
 

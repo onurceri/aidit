@@ -35,7 +35,7 @@ const REMOVED_WARNING =
  * looking at when the edit (or confirmation) began, never the latest scanned one.
  * A clean editor follows the disk; a dirty one only warns.
  */
-export function useEditSession(scanResult: ScanResult | null, refresh: () => Promise<void>) {
+export function useEditSession(scanResult: ScanResult | null, refresh: () => Promise<unknown>) {
   const [session, setSession] = useState<EditSession | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);

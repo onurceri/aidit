@@ -36,7 +36,7 @@ function errorMessage(err: unknown): string {
 
 const plural = (count: number) => `${count} server${count !== 1 ? 's' : ''}`;
 
-export function useServerCopy(refresh: () => Promise<void>) {
+export function useServerCopy(refresh: () => Promise<unknown>) {
   const { addToast } = useToast();
   const [syncing, setSyncing] = useState(false);
   const [copyingServer, setCopyingServer] = useState<string | null>(null);

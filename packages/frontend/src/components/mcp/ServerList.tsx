@@ -79,7 +79,7 @@ export function ServerList({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter servers…"
-              className="input h-7 pl-7 text-xs"
+              className="input input-sm pl-7"
             />
           </label>
         ) : null}

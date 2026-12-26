@@ -20,6 +20,9 @@ interface DiagnosticsPanelProps {
 
 type StatusFilter = 'all' | 'error' | 'warn' | 'ok';
 
+/** Problems come first, so the ones in the summary are easy to find. */
+const STATUS_ORDER: Record<ServerReadiness['status'], number> = { error: 0, warn: 1, ok: 2 };
+
 function statusDotClass(status: DiagnosticCheckStatus | ServerReadiness['status']): string {
   if (status === 'ok') return 'status-ok';
   if (status === 'warn') return 'status-warn';
@@ -35,15 +38,13 @@ function StatusIcon({ status }: { status: ServerReadiness['status'] }) {
 
 function CheckRow({ check }: { check: ServerReadiness['checks'][number] }) {
   return (
-    <div className="flex items-start gap-2 py-1">
-      <span className={`mt-1.5 status-dot ${statusDotClass(check.status)}`} />
+    <div className="flex items-start gap-2 py-1.5">
+      <span className={`mt-[5px] status-dot ${statusDotClass(check.status)}`} />
+      <span className="w-20 flex-shrink-0 text-[11px] leading-4 uppercase tracking-wider text-fg-3">
+        {check.id}
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-[11px] uppercase tracking-wider text-fg-3 w-16 flex-shrink-0">
-            {check.id}
-          </span>
-          <span className="text-xs text-fg">{check.message}</span>
-        </div>
+        <p className="break-words text-xs text-fg">{check.message}</p>
         {check.details && check.details.length > 0 ? (
           <ul className="mt-1 space-y-0.5">
             {check.details.map((detail, index) => (
@@ -82,7 +83,9 @@ export function DiagnosticsPanel({
 
   const filtered = useMemo(() => {
     if (!report) return [];
-    if (filter === 'all') return report.servers;
+    if (filter === 'all') {
+      return [...report.servers].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+    }
     return report.servers.filter((server) => server.status === filter);
   }, [report, filter]);
 

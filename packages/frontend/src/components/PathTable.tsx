@@ -187,7 +187,7 @@ export function PathTable({
     return (
       <button
         onClick={() => startEdit(entry.id, 'type', entry.type)}
-        className="block w-full text-left px-2 py-1 -mx-2 rounded text-sm text-fg-2 hover:bg-hover transition-colors"
+        className="block w-full text-left px-2 py-1 -mx-2 rounded text-sm text-fg-2 whitespace-nowrap hover:bg-hover transition-colors"
       >
         {entry.type}
       </button>
@@ -195,7 +195,7 @@ export function PathTable({
   }
 
   return (
-    <div className="rounded-md border border-border overflow-hidden">
+    <div className="rounded-md border border-border overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-surface-2 text-fg-2">
           <tr>
@@ -232,7 +232,7 @@ export function PathTable({
                     </div>
                   </div>
                 </td>
-                <td className="px-3 py-2 max-w-64">
+                <td className="px-3 py-2 max-w-52">
                   {renderTextCell(entry, 'path', entry.path, true)}
                 </td>
                 <td className="px-3 py-2">{renderTypeCell(entry)}</td>

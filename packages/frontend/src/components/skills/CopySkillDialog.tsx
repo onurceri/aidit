@@ -170,7 +170,7 @@ export function CopySkillDialog({
                       setFailure(null);
                     }}
                     disabled={copying}
-                    className="input w-full text-xs"
+                    className="select w-full text-xs"
                   >
                     {(['project', 'global'] as const).map((group) => (
                       <optgroup

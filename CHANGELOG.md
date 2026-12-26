@@ -31,12 +31,15 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ### Changed
 
+- **Tools → Diagnostics** lists servers with errors first, then warnings.
 - Copying several MCP servers at once, applying a template and importing a profile are written as one change. If a target file changed since the preview, none of them is written.
 - The dashboard now needs a browser from 2023 or later: Chrome 111, Safari 16.4 or Firefox 128.
 - Upgraded to React 19, Tailwind CSS 4, Vite 8, Express 5, react-markdown 10 and lucide-react 1.
 
 ### Fixed
 
+- Dropdowns look the same on every page. Checkboxes, date fields and open dropdowns follow the dark theme.
+- **Re-scan** and **Re-run checks** say when they finished and what they found. Both are so fast that they seemed to do nothing.
 - Changing a TOML server between local and remote no longer removes the comments of the whole file when its `env` or header table goes away too.
 - Adding or deleting a server in a JSON config no longer reformats the entries next to it.
 - Switching a server from a command to a URL removes the command's old `args`.

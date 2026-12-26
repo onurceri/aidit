@@ -106,7 +106,9 @@ export function Instructions() {
             });
           }}
         >
-          <option value="">New file…</option>
+          <option value="" hidden>
+            New file…
+          </option>
           {data.available.map((location) => (
             <option key={location.id} value={location.id}>
               {displayPath(location.absolutePath)}
