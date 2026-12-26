@@ -38,7 +38,7 @@ node packages/backend/dist/index.js     # Direct backend (only auto-starts if AI
 
 - **pnpm workspace monorepo**: `packages/backend` + `packages/frontend`
 - **Backend** (`@aidit/backend`): Express 5 on `127.0.0.1:3001`. Scanner reads agent config files from local filesystem. SQLite via built-in `node:sqlite` (`db/db.ts` wraps it with typed `prepare()` / `transaction()`). WebSocket push via `ws` attached to the same HTTP server.
-- **Frontend** (`@aidit/frontend`): React 18 + Vite + Tailwind. Dev server on `:3000` proxies `/api` → `http://127.0.0.1:3001` and `/ws` → `ws://127.0.0.1:3001`.
+- **Frontend** (`@aidit/frontend`): React 19 + Vite + Tailwind. Dev server on `:3000` proxies `/api` → `http://127.0.0.1:3001` and `/ws` → `ws://127.0.0.1:3001`.
 - **Data directory**: `~/.config/aidit/` — stores `aidit.db` (SQLite, all persistent state including the path registry, settings, scan history, write log) and `backups/<pathEntryId>/<targetHash>/*.bak` (per-target config backups, with skill backups under `backups/skills/`). `token` is written here only when `aidit start --token` is used.
 
 ## Key conventions

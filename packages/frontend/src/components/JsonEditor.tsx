@@ -30,7 +30,7 @@ export function JsonEditor({
   const readOnlyRef = useRef(readOnly);
   const savingRef = useRef(false);
   const submittedRef = useRef('');
-  const savedTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   onSaveRef.current = onSave;
   onDirtyChangeRef.current = onDirtyChange;

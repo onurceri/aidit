@@ -32,7 +32,7 @@ import { formatBytes } from '../lib/format';
 type FlatBackup = BackupEntry & { pathEntryId: string; label: string };
 
 function useDebouncedSave(key: string, delay = 500) {
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const save = useCallback(
     (value: unknown) => {
