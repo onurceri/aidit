@@ -1,7 +1,6 @@
 import chokidar from 'chokidar';
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { basename, extname, join, relative, sep } from 'node:path';
 import {
   MAX_DEPTH,
   instructionsWorkspace,
@@ -13,6 +12,7 @@ import { canonicalizePath } from '../canonicalPath.js';
 import { COMMAND_EXTENSIONS, commandRoots } from '../prompts/commands.js';
 import { libraryRoots } from '../prompts/library.js';
 import { isInside } from '../writer/skillAccess.js';
+import { missesNewParents, nearestExisting } from './missingFolders.js';
 import { broadcast } from './wsServer.js';
 
 /** Watches text files outside the path registry: instructions, prompts and commands. */
@@ -54,17 +54,6 @@ function isIgnored(workspaceDir: string, path: string, isFile: boolean | undefin
   return isFile === true && !PROJECT_FILE_NAMES.includes(basename(path));
 }
 
-/**
- * Without macOS's FSEvents, chokidar misses a folder whose parent is created later too. The
- * nearest folder that exists is watched instead, and `isIgnored` leaves only the way down.
- */
-function watchablePath(path: string): string {
-  if (process.platform === 'darwin') return path;
-  let current = path;
-  while (!existsSync(current) && dirname(current) !== current) current = dirname(current);
-  return current;
-}
-
 export function startTextWatcher(): chokidar.FSWatcher {
   void stopTextWatcher();
   const workspaceDir = instructionsWorkspace();
@@ -75,18 +64,18 @@ export function startTextWatcher(): chokidar.FSWatcher {
 
   textFolders = promptFolders();
 
-  watcher = chokidar.watch(
-    [workspaceDir, ...globalFiles, ...textFolders.map((f) => watchablePath(f.path))],
-    {
-      persistent: true,
-      ignoreInitial: true,
-      followSymlinks: false,
-      depth: isHomeOrAbove(workspaceDir) ? 0 : MAX_DEPTH,
-      ignored: (path: string, stats?: { isFile(): boolean }) =>
-        !globalFiles.includes(path) && isIgnored(workspaceDir, path, stats?.isFile()),
-      awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
-    },
-  );
+  // `isIgnored` leaves only the way down from a folder that is watched in place of a missing one.
+  const folders = textFolders.map((f) => (missesNewParents ? nearestExisting(f.path) : f.path));
+
+  watcher = chokidar.watch([workspaceDir, ...globalFiles, ...folders], {
+    persistent: true,
+    ignoreInitial: true,
+    followSymlinks: false,
+    depth: isHomeOrAbove(workspaceDir) ? 0 : MAX_DEPTH,
+    ignored: (path: string, stats?: { isFile(): boolean }) =>
+      !globalFiles.includes(path) && isIgnored(workspaceDir, path, stats?.isFile()),
+    awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
+  });
 
   watcher.on('all', (event, absolutePath) => {
     if (event === 'addDir' || event === 'unlinkDir') return;

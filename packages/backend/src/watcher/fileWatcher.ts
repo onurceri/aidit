@@ -11,6 +11,8 @@ import {
   claudeLocalVirtualId,
   continueFileVirtualId,
 } from '../scanner/virtualConfigs.js';
+import { isInside } from '../writer/skillAccess.js';
+import { missesNewParents, nearestExisting } from './missingFolders.js';
 import { startTextWatcher, stopTextWatcher } from './textWatcher.js';
 import { getWorkspaceDir } from '../workspace.js';
 
@@ -21,6 +23,8 @@ type ConfigEventName = 'config:changed' | 'config:added' | 'config:removed';
 const READY_TIMEOUT_MS = 3000;
 
 let watcher: chokidar.FSWatcher | null = null;
+/** Watches for registered paths that did not exist at the start. */
+let parentWatcher: chokidar.FSWatcher | null = null;
 let watcherInitialized = false;
 let reinitChain: Promise<void> = Promise.resolve();
 const pathLookup = new Map<string, string[]>();
@@ -158,9 +162,11 @@ function findPathEntryIds(eventPath: string): string[] {
 
 function resolveWatchPaths(entries: ResolvedPathEntry[]): string[] {
   const paths = new Set<string>();
+  const missing = new Set(missingPaths(entries));
 
   for (const entry of entries) {
     const { resolvedPath, type } = entry;
+    if (missing.has(resolvedPath)) continue;
 
     if (isGlobPattern(entry.path)) {
       if (compileGlob(resolvedPath)) paths.add(resolvedPath);
@@ -196,8 +202,37 @@ function broadcastConfigEvent(event: ConfigEventName, absolutePath: string): voi
   }
 }
 
-function createWatcher(watchPaths: string[]): chokidar.FSWatcher {
+/**
+ * Registered paths that don't exist yet and that `watcher` could miss: without FSEvents,
+ * chokidar loses events when several paths wait for the same folder, or when the folder is new.
+ */
+function missingPaths(entries: ResolvedPathEntry[]): string[] {
+  if (!missesNewParents) return [];
+  const paths = entries.flatMap(({ path, resolvedPath }) => {
+    if (!isGlobPattern(path)) return [resolvedPath];
+    if (!compileGlob(resolvedPath)) return [];
+    const parts = resolvedPath.split('/');
+    // The folder before the first wildcard.
+    return [parts.slice(0, parts.findIndex(isGlobPattern)).join('/')].filter(Boolean);
+  });
+  return [...new Set(paths)].filter((path) => !existsSync(path));
+}
+
+function createParentWatcher(entries: ResolvedPathEntry[]): chokidar.FSWatcher | null {
+  const missing = missingPaths(entries);
+  if (missing.length === 0) return null;
+  // Only the way down to a missing path, and what is inside it. Nothing else in the folder.
+  const ignored = (path: string) =>
+    !missing.some((item) => isInside(item, path) || isInside(path, item));
+  return createWatcher([...new Set(missing.map(nearestExisting))], ignored);
+}
+
+function createWatcher(
+  watchPaths: string[],
+  ignored?: (path: string) => boolean,
+): chokidar.FSWatcher {
   const w = chokidar.watch(watchPaths, {
+    ...(ignored ? { ignored, disableGlobbing: true } : {}),
     persistent: true,
     ignoreInitial: true,
     awaitWriteFinish: {
@@ -232,19 +267,23 @@ export function initializeWatcher(): void {
 
   const watchPaths = resolveWatchPaths(entries);
 
-  if (watcher) {
-    watcher.close();
-  }
+  void watcher?.close();
+  void parentWatcher?.close();
 
   watcher = createWatcher(watchPaths);
+  parentWatcher = createParentWatcher(entries);
   startTextWatcher();
 }
 
+async function closeConfigWatchers(): Promise<void> {
+  const current = [watcher, parentWatcher];
+  watcher = null;
+  parentWatcher = null;
+  await Promise.all(current.map((item) => item?.close()));
+}
+
 async function performReinitialize(): Promise<void> {
-  if (watcher) {
-    await watcher.close();
-    watcher = null;
-  }
+  await closeConfigWatchers();
   await stopTextWatcher();
 
   const entries = getEnabledPaths();
@@ -254,9 +293,11 @@ async function performReinitialize(): Promise<void> {
   if (watcherInitialized) {
     const watchPaths = resolveWatchPaths(entries);
     watcher = createWatcher(watchPaths);
+    parentWatcher = createParentWatcher(entries);
     const textWatcher = startTextWatcher();
     await Promise.all([
       watchPaths.length > 0 ? whenReady(watcher) : undefined,
+      parentWatcher ? whenReady(parentWatcher) : undefined,
       whenReady(textWatcher),
     ]);
   }
@@ -292,8 +333,5 @@ export async function closeWatcher(): Promise<void> {
   watcherInitialized = false;
   await reinitChain.catch(() => {});
   await stopTextWatcher();
-  if (watcher) {
-    await watcher.close();
-    watcher = null;
-  }
+  await closeConfigWatchers();
 }

@@ -32,6 +32,7 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 ### Fixed
 
 - Previews and the compare page also cover keys inside arguments, URLs and ordinary fields.
+- On Linux, config files and skills folders that are created while aidit runs now show up on their own, also when their parent folder is new.
 - Restoring a config from a backup or the history is refused if the file changed since it was loaded.
 - "Overwrite with mine" replaces only the version the conflict showed, not a still newer one.
 - A skill can no longer be written to another project than the selected one through the API.
