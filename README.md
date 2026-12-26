@@ -236,3 +236,5 @@ Bug reports, new agents and fixes are welcome. [CONTRIBUTING.md](https://github.
 ## License
 
 [MIT](https://github.com/onurceri/aidit/blob/main/LICENSE) © 2026 Onur Ceri and aidit contributors. Third-party notices ship with the built app.
+
+aidit is an independent project and is not affiliated with or endorsed by any of the tools it supports. Product names, logos and trademarks belong to their respective owners.
