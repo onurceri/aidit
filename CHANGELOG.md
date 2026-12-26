@@ -17,6 +17,7 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 ### Fixed
 
 - The raw editor and the history view no longer underline comments and trailing commas in JSONC files as errors.
+- Opening a second editor no longer fills the browser console with Monaco `UNKNOWN service` errors.
 
 ## [0.3.0] - 2026-12-25
 

@@ -4,6 +4,9 @@
  */
 import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
+// Editor features and their services must be registered before the first editor. Left out,
+// Monaco pulls them in with the JSON mode, too late, and later editors throw UNKNOWN service.
+import 'monaco-editor/features/register.all.js';
 import 'monaco-editor/language/json/monaco.contribution.js';
 import { jsonDefaults } from 'monaco-editor/languages/features/json/register.js';
 import 'monaco-editor/languages/definitions/yaml/register.js';
