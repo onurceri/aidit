@@ -40,6 +40,7 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 - Dropdowns look the same on every page. Checkboxes, date fields and open dropdowns follow the dark theme.
 - Diagnostics no longer counts an empty environment value as an error. It is listed as left empty, and is a warning only when the name looks like it holds a key.
+- Unavailable buttons look the same everywhere instead of turning a faded shade of their own colour.
 - Diagnostics no longer lists the missing environment variables twice.
 - Long names, fields and file paths no longer break words apart or squeeze buttons and badges, and Path registry labels are shown in full.
 - **Re-scan** and **Re-run checks** say when they finished and what they found. Both are so fast that they seemed to do nothing.

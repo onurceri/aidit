@@ -438,7 +438,7 @@ export function Settings() {
                 <RotateCcw className="w-3.5 h-3.5" />
                 {resettingBuiltins ? 'Resetting' : 'Reset built-ins'}
               </button>
-              <Link to="/settings/paths" className="btn-primary">
+              <Link to="/settings/paths" className="btn-secondary">
                 Manage
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
