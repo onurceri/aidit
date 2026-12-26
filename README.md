@@ -29,7 +29,9 @@
   <a href="https://github.com/onurceri/aidit#readme">Watch aidit in action on GitHub</a>
 </p>
 
-<video src="https://github.com/user-attachments/assets/062bb40c-5047-4853-a9cb-ce16b1dde83c" controls width="880"></video>
+<video src="https://github.com/user-attachments/assets/062bb40c-5047-4853-a9cb-ce16b1dde83c" controls width="880">
+  <a href="https://github.com/onurceri/aidit#readme"><img src="https://raw.githubusercontent.com/onurceri/aidit/main/docs/video-cover.jpg" alt="Play the aidit video on GitHub" width="880" /></a>
+</video>
 
 <p align="center">
   <picture>
