@@ -22,7 +22,7 @@ export class SkillApiError extends Error {
   }
 }
 
-async function request<T>(url: string, body?: object): Promise<T> {
+export async function request<T>(url: string, body?: object): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers();
   if (token) headers.set('Authorization', `Bearer ${token}`);

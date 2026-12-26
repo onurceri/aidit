@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Plug,
   BookOpen,
+  FileText,
   GitCompareArrows,
   Settings as SettingsIcon,
   Wrench,
@@ -27,6 +28,9 @@ import { StaleScanNotice } from './components/StaleScanNotice';
 const Overview = lazy(() => import('./routes/Overview').then((m) => ({ default: m.Overview })));
 const McpConfig = lazy(() => import('./routes/McpConfig').then((m) => ({ default: m.McpConfig })));
 const Skills = lazy(() => import('./routes/Skills').then((m) => ({ default: m.Skills })));
+const Instructions = lazy(() =>
+  import('./routes/Instructions').then((m) => ({ default: m.Instructions })),
+);
 const DiffSync = lazy(() => import('./routes/DiffSync').then((m) => ({ default: m.DiffSync })));
 const Settings = lazy(() => import('./routes/Settings').then((m) => ({ default: m.Settings })));
 const PathRegistry = lazy(() =>
@@ -50,6 +54,7 @@ const NAV_ITEMS: {
   { to: '/', label: 'Agents', icon: LayoutGrid, end: true, count: 'agents' },
   { to: '/mcp', label: 'MCP servers', icon: Plug, count: 'servers' },
   { to: '/skills', label: 'Skills', icon: BookOpen, count: 'skills' },
+  { to: '/instructions', label: 'Instructions', icon: FileText },
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/diff', label: 'Compare & sync', icon: GitCompareArrows },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
@@ -220,6 +225,7 @@ function AppShell() {
             <Route path="/mcp" element={<McpConfig />} />
             <Route path="/mcp/:agentId" element={<McpConfig />} />
             <Route path="/skills" element={<Skills />} />
+            <Route path="/instructions" element={<Instructions />} />
             <Route path="/tools" element={<Tools />} />
             <Route path="/diff" element={<DiffSync />} />
             <Route path="/settings" element={<Settings />} />
