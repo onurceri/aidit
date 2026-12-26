@@ -21,7 +21,7 @@ reads back, not how each agent behaves.
 - An existing target is never replaced by default. Choose another name, cancel, or confirm the
   replacement.
 - The write is refused if the target changed after the preview was loaded.
-- A replaced file has a backup. A new skill can be undone until aidit stops, as long as nobody
+- A replaced file has a backup. A new skill can be undone, also after a restart, as long as nobody
   edited it.
 - Tools without a config file or a registered skills folder are listed as not available, with the
   reason.

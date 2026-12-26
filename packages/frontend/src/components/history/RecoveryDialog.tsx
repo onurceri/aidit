@@ -98,7 +98,7 @@ export function RecoveryDialog({ id, request, title, onClose, onDone }: Recovery
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {error ? (
+          {error && !preview?.blockers.length ? (
             <p role="alert" className="card border-border-strong p-3 text-sm text-fg">
               {error}
             </p>
@@ -139,7 +139,7 @@ export function RecoveryDialog({ id, request, title, onClose, onDone }: Recovery
                   </ul>
                 </div>
               ) : null}
-              {preview.files.map((file) => (
+              {(blocked ? [] : preview.files).map((file) => (
                 <details key={file.position} open={preview.files.length <= 3}>
                   <summary className="cursor-pointer text-xs">
                     <span className="font-medium text-fg">{EFFECTS[file.effect]}:</span>{' '}

@@ -17,7 +17,7 @@ The **Prompts** page keeps the two apart. Checked against the tools' documentati
   aidit does not change `.gitignore`.
 - `{{name}}` marks a part to fill in before copying. Filled-in values are not saved anywhere.
 - Links are not followed, neither for a folder nor for a file in it.
-- Deleting keeps a backup, and can be undone until you dismiss the message.
+- Deleting keeps a backup. It can be undone from the message, or later from **History**.
 
 ## Commands
 

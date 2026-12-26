@@ -113,7 +113,7 @@ The **Tools** page finds missing commands, empty environment variables and malfo
 | Feature             | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | **Live updates**    | Changes made by an agent or another editor appear on their own. Your unsaved edits are kept.    |
-| **History**         | Each changed file is backed up first, and configs and skill text can be restored from the app.  |
+| **History**         | Every change made in aidit can be compared, reverted or restored, also after a restart.         |
 | **Workspaces**      | Switch between project folders in Settings. Project configs and skills follow the one you pick. |
 | **Custom paths**    | Add, disable or restore the locations aidit scans under **Settings → Paths**.                   |
 | **OAuth settings**  | Edit the OAuth fields of remote servers for Claude Code and opencode.                           |
@@ -195,7 +195,7 @@ These files decide **which commands your agents run**, so aidit is careful with 
 - **Writes are checked.** Content is validated, backed up and replaced atomically. If the file changed since you opened it, aidit stops instead of overwriting it.
 - **Global skills ask first.** They affect every project, so each write shows the exact file and waits for your confirmation.
 
-Backups, write history and `aidit scan` output contain your configs as they are, **including any secrets in them**. Profile redaction is best effort, so read a profile before you share it.
+Backups, stored History versions and `aidit scan` output contain your configs as they are, **including any secrets in them**. Profile redaction is best effort, so read a profile before you share it. The History page hides values that look like keys, also best effort.
 
 References such as `secret://OPENAI_API_KEY` are kept as they are when you compare, copy or export servers. aidit only recognises the notation: it does not look the key up or check that it exists. The tool that reads the file, or the program that starts it, has to replace the reference at runtime.
 
@@ -207,7 +207,7 @@ Found a vulnerability? Please [report it privately](https://github.com/onurceri/
 - Diagnostics are offline. They cannot tell you that a server responds or that a token is valid.
 - aidit can write OAuth settings for Claude Code and opencode, but it does not sign you in.
 - Deleting a TOML or YAML server leaves a comment directly above it in place.
-- When a skill copy replaces scripts or other non-text files, they are backed up on disk but can't be restored from the app.
+- History covers changes made in aidit from this version on. Edits made in other programs are not recorded, and older backups stay under each config's own history.
 
 ## Install and run
 
@@ -241,7 +241,7 @@ node bin/aidit.js start
 
 <br />
 
-Everything lives in `~/.config/aidit`: `aidit.db` (settings, paths and write history), `backups/`, and `token` when you use `--token`. New files there are readable only by you.
+Everything lives in `~/.config/aidit`: `aidit.db` (settings, paths and History), `backups/`, and `token` when you use `--token`. New files there are readable only by you.
 
 | Variable          | Purpose                                                               |
 | ----------------- | --------------------------------------------------------------------- |

@@ -76,7 +76,7 @@ aidit/
                                        │
                                        ▼
                                 ~/.config/aidit/
-                                ├── aidit.db    # settings, path registry, scan metadata, write history
+                                ├── aidit.db    # settings, path registry, scan metadata, history and stored versions
                                 ├── backups/    # per-file config, skill and path-registry backups
                                 └── token       # only with --token
 ```
@@ -85,6 +85,7 @@ aidit/
 - **Scanner.** Resolves the path registry for the active workspace, then parses each file (JSON, JSONC, YAML or TOML). Claude Code local project servers and Continue project files are exposed as virtual config entries.
 - **Dialects** (`packages/backend/src/scanner/dialects.ts`). The backend defines 12 dialect ids. Each dialect decodes one agent's MCP layout into a common server model and encodes it back. One mutation API (`POST /api/config/:id/servers`) works for every registered MCP layout.
 - **Safe writer.** Validates config content, backs up the previous file, writes to a temp file next to the canonical target and renames it into place. The original file mode is preserved when replacing an existing file and every config write is logged. Config and skill writes check expected target paths and modification times or content hashes before replacing files.
+- **History.** Every write to a user file goes through `runOperation` in `writer/operations.ts`, which stores the versions before and after in SQLite before it touches a file. New write features must use it too. `history/` turns those records into previews, reverts and restores, and `history/redact.ts` hides keys before anything leaves the backend.
 - **Backups.** Config backups live under `backups/<pathEntryId>/<sha256 of canonical target>/`. Skill backups live under `backups/skills/<sha256 prefix of file path>/`. Backups created by older versions directly in `backups/<pathEntryId>/` use the legacy flat layout. They remain available for entries with stable paths. Project-relative entries do not list legacy flat backups because the old files cannot be attributed safely to one project. Backups and write history store full file contents, so they can contain secrets from your configs.
 - **Watcher.** Pushes file changes to the UI over WebSocket and reinitializes when the workspace changes.
 

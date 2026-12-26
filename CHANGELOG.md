@@ -11,6 +11,11 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ### Added
 
+- **History** page. Every confirmed change aidit makes to MCP servers, skills, instructions, prompts, commands and scan paths is one entry, even when it touches several files, and is kept across restarts. Compare the versions, revert the whole change or restore one file. A revert is an entry of its own, so it can be reverted too.
+- Reverting checks every file first. If one was changed since, nothing is written and the file is named. Only files and folders that the change created are removed.
+- A change that was interrupted halfway is listed at the top of History, with what happened to each file.
+- Binary files and permissions of replaced skill files can be restored from History. Values that look like keys are hidden in History, but stored versions hold them.
+- **Settings → History** sets how much is kept, 100 changes and 256 MB by default, and shows what a cleanup deletes before it runs.
 - **Instructions** page for `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `CLAUDE.local.md` in the selected project, and the global files of Claude Code and Codex. It shows where each file really is, which tools read it according to their documentation, and updates live.
 - Instruction files can be edited, compared side by side, copied to another file, created in documented places and restored from backups. Global files ask for confirmation.
 - **Prompts** page with a library of Markdown prompts, global or per project. Fill in `{{variables}}` and copy the result. The values are not saved.
@@ -19,13 +24,14 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - **Tools → Security** lists MCP env values, headers and URL parameters that may hold a key in plain text. It shows names and places, never values, and does not test or send anything.
 - Copying MCP servers names the fields that may hold a plain text key, and the file they would go to.
 - `secret://` references are recognised in MCP settings and never counted as plain text keys. Compare, copy and profile export keep them unchanged, and aidit says that they are not verified and need support in the target tool. aidit never looks them up.
-- A new skill or text file can be undone right after it was created, as long as nobody edited it.
+- A new skill or text file can be undone after it was created, also after a restart, as long as nobody edited it.
 - Copying an MCP server can give it another name in the destination.
 - Copy dialogs list the tools and files that can't be a destination, with the reason, and say whether a copy is direct or converted.
 - The skill copy preview shows a diff, which files are already the same, and settings that another tool may ignore.
 
 ### Changed
 
+- Copying several MCP servers at once, applying a template and importing a profile are written as one change. If a target file changed since the preview, none of them is written.
 - The dashboard now needs a browser from 2023 or later: Chrome 111, Safari 16.4 or Firefox 128.
 - Upgraded to React 19, Tailwind CSS 4, Vite 8, Express 5, react-markdown 10 and lucide-react 1.
 
