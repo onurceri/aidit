@@ -9,6 +9,8 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - **History** page. Every confirmed change aidit makes to MCP servers, skills, instructions, prompts, commands and scan paths is one entry, even when it touches several files, and is kept across restarts. Compare the versions, revert the whole change or restore one file. A revert is an entry of its own, so it can be reverted too.
@@ -180,7 +182,8 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - Safe writes with per-file backups, validation, and atomic replace; config history and restore.
 - `aidit start` and `aidit scan` CLI commands.
 
-[Unreleased]: https://github.com/onurceri/aidit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/onurceri/aidit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/onurceri/aidit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/onurceri/aidit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/onurceri/aidit/compare/27e1ee64f4eee9652e0e517860cac91f44669bd3...v0.2.0
 [0.1.0]: https://github.com/onurceri/aidit/commit/27e1ee64f4eee9652e0e517860cac91f44669bd3
