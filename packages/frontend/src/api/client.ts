@@ -74,6 +74,7 @@ export interface WsEvent {
     | 'config:changed'
     | 'config:added'
     | 'config:removed'
+    | 'text:changed'
     | 'scan:full'
     | 'scan:partial'
     | 'registry:updated';

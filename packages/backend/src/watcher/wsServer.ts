@@ -34,8 +34,20 @@ export interface ScanFullEvent {
   data: ScanResult;
 }
 
+/** A file outside the path registry changed, such as an instruction file. */
+export interface TextChangedEvent {
+  event: 'text:changed';
+  absolutePath: string;
+  timestamp: string;
+}
+
 export type WsEvent =
-  ConfigChangedEvent | ConfigAddedEvent | ConfigRemovedEvent | RegistryUpdatedEvent | ScanFullEvent;
+  | TextChangedEvent
+  | ConfigChangedEvent
+  | ConfigAddedEvent
+  | ConfigRemovedEvent
+  | RegistryUpdatedEvent
+  | ScanFullEvent;
 
 const clients = new Set<WebSocket>();
 
