@@ -297,6 +297,7 @@ export function McpConfig() {
         <ConfigHistory
           pathEntryId={config.pathEntryId}
           configLabel={label}
+          configPath={config.absolutePath.split('#projects[')[0]}
           language={EDITOR_LANGUAGE[config.format]}
           lastModified={config.lastModified}
           onClose={() => setShowHistory(false)}

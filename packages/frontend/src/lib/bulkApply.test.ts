@@ -54,41 +54,34 @@ describe('planBulkApply', () => {
 });
 
 describe('applyBulkPlan', () => {
-  it('chains lastModified per target and writes only pending operations', async () => {
-    let n = 0;
+  it('sends pending operations in one request and keeps each result', async () => {
+    const results = [{ ok: true }, { ok: false, error: 'boom' }];
     const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
-      json(200, { lastModified: `t${++n}` }),
+      json(200, { operationId: 'x', results }),
     );
     vi.stubGlobal('fetch', fetch);
     const plan = planBulkApply(
       [input('one'), input('two')],
-      [target('a', [existing('two')])],
+      [target('a', [existing('two')]), target('b', [existing('two')])],
       'skip',
     );
-    plan.operations.push({ ...plan.operations[0], server: input('three') });
 
     const result = await applyBulkPlan(plan);
 
-    expect(result).toMatchObject({ succeeded: 2, failed: 0 });
-    const sent = fetch.mock.calls.map(([, init]) => String(init.body));
-    expect(sent[0]).toContain('t0');
-    expect(sent[1]).toContain('t1');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const { items } = JSON.parse(String(fetch.mock.calls[0][1].body)) as {
+      items: { server: { name: string }; expectedLastModified: string }[];
+    };
+    expect(items.map((item) => item.server.name)).toEqual(['one', 'one']);
+    expect(items[0].expectedLastModified).toBe('t0');
+    expect(result).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(result.results[1].error).toBe('boom');
   });
 
-  it('stops a target after a conflict but keeps going elsewhere', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(json(409, { error: 'conflict', message: 'changed on disk' }))
-      .mockResolvedValueOnce(json(200, { lastModified: 't1' }))
-      .mockResolvedValueOnce(json(500, { error: 'x', message: 'boom' }));
-    vi.stubGlobal('fetch', fetch);
-    const plan = planBulkApply([input('one'), input('two')], [target('a'), target('b')], 'skip');
-
-    const result = await applyBulkPlan(plan);
-
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(result).toMatchObject({ succeeded: 1, failed: 3 });
-    expect(result.results[1].error).toBe('Skipped after conflict on this target: changed on disk');
-    expect(result.results[3].error).toBe('boom');
+  it('reports a conflict instead of writing some of the files', async () => {
+    const conflict = json(409, { error: 'conflict', message: 'changed on disk' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(conflict));
+    const plan = planBulkApply([input('one')], [target('a'), target('b')], 'skip');
+    await expect(applyBulkPlan(plan)).rejects.toThrow('changed on disk');
   });
 });

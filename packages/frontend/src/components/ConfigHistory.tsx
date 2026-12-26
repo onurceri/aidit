@@ -16,6 +16,8 @@ import { TextDiff } from './TextDiff';
 import { JsonEditor } from './JsonEditor';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../context/ToastContext';
+import { Link } from 'react-router-dom';
+import { historyLink } from '../lib/history';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   fetchConfigHistory,
@@ -30,6 +32,7 @@ import { relativeTime } from '../lib/time';
 interface ConfigHistoryProps {
   pathEntryId: string;
   configLabel: string;
+  configPath: string;
   language: ComponentProps<typeof JsonEditor>['language'];
   /** Version currently on disk, as last scanned. */
   lastModified: string;
@@ -108,6 +111,7 @@ function formatTimestamp(iso: string): string {
 export function ConfigHistory({
   pathEntryId,
   configLabel,
+  configPath,
   language,
   lastModified,
   onClose,
@@ -272,7 +276,10 @@ export function ConfigHistory({
             {configLabel}
           </span>
           <span className="text-xs text-fg-2">History</span>
-          <button onClick={onClose} className="ml-auto btn-icon" aria-label="Close history">
+          <Link to={historyLink(configPath)} className="ml-auto text-xs text-fg underline">
+            Revert in History
+          </Link>
+          <button onClick={onClose} className="btn-icon" aria-label="Close history">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -340,6 +347,7 @@ export function ConfigHistory({
                             <span className="badge">
                               <TriggerIcon trigger={entry.trigger} className="w-3 h-3" />
                               {triggerLabel(entry.trigger)}
+                              {entry.operationId === null ? ' · Legacy' : ''}
                             </span>
                             <span className="flex items-center gap-1 text-xs text-fg-2">
                               <Clock className="w-3 h-3" />

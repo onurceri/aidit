@@ -1,4 +1,4 @@
-import { ApiError, changeServer, toServerInput } from '../api/client';
+import { changeServers, toServerInput } from '../api/client';
 import type { ServerInput } from '../api/client';
 import type { TargetConfig } from './targetConfigs';
 import { serverInputSignature } from './profile';
@@ -100,58 +100,25 @@ export function pendingCount(plan: BulkPlan): number {
   return plan.add.length + plan.overwrite.length;
 }
 
+/** Writes the plan as one change. If any file changed since, none of them is written. */
 export async function applyBulkPlan(plan: BulkPlan): Promise<BulkApplyResult> {
-  const results: ApplyOperationResult[] = [];
   const pending = plan.operations.filter((op) => op.action === 'add' || op.action === 'overwrite');
-  const lastModifiedByTarget = new Map<string, string>();
-  const stoppedTargets = new Map<string, string>();
-  for (const op of pending) {
-    const action = op.action as BulkApplyAction;
-    const targetKey = op.target.key;
-    const stoppedReason = stoppedTargets.get(targetKey);
-    if (stoppedReason !== undefined) {
-      results.push({
-        targetLabel: op.target.label,
-        targetPath: op.target.absolutePath,
-        serverName: op.server.name,
-        action,
-        ok: false,
-        error: `Skipped after conflict on this target: ${stoppedReason}`,
-      });
-      continue;
-    }
-
-    const expectedLastModified = lastModifiedByTarget.get(targetKey) ?? op.target.lastModified;
-    try {
-      const result = await changeServer(
-        op.target.pathEntryId,
-        { op: 'upsert', server: op.server },
-        expectedLastModified,
-        op.target.absolutePath,
-      );
-      lastModifiedByTarget.set(targetKey, result.lastModified);
-      results.push({
-        targetLabel: op.target.label,
-        targetPath: op.target.absolutePath,
-        serverName: op.server.name,
-        action,
-        ok: true,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Write failed';
-      if (err instanceof ApiError && err.status === 409) {
-        stoppedTargets.set(targetKey, message);
-      }
-      results.push({
-        targetLabel: op.target.label,
-        targetPath: op.target.absolutePath,
-        serverName: op.server.name,
-        action,
-        ok: false,
-        error: message,
-      });
-    }
-  }
+  const { results: written } = await changeServers(
+    pending.map(({ target, server }) => ({
+      pathEntryId: target.pathEntryId,
+      server,
+      expectedLastModified: target.lastModified,
+      expectedAbsolutePath: target.absolutePath,
+    })),
+  );
+  const results = pending.map((op, index): ApplyOperationResult => ({
+    targetLabel: op.target.label,
+    targetPath: op.target.absolutePath,
+    serverName: op.server.name,
+    action: op.action as BulkApplyAction,
+    ok: written[index].ok,
+    error: written[index].error,
+  }));
   return {
     succeeded: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,

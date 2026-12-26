@@ -16,6 +16,7 @@ import { getSkillFile } from '../lib/skillsApi';
 import { describeSkillError, needsGlobalConfirm, type SkillGroup } from '../lib/skills';
 import { displayPath } from '../lib/paths';
 import { useToast } from '../context/ToastContext';
+import { HistoryLink } from './history/HistoryLink';
 import { SkillMarkdown } from './skills/SkillMarkdown';
 import { FullscreenReader } from './skills/FullscreenReader';
 
@@ -139,6 +140,7 @@ export function SkillPreview({
                 Source
               </button>
             </div>
+            <HistoryLink path={skill.realPath ?? skill.absolutePath} />
             {content !== null ? (
               <button
                 type="button"

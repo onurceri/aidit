@@ -20,6 +20,7 @@ export interface TextSnapshot {
 export interface TextWriteResult extends TextSnapshot {
   hasBackup: boolean;
   undoId: string | null;
+  operationId: string | null;
 }
 
 export interface TextWrite extends SkillWriteTokens {
@@ -60,9 +61,9 @@ export const instructionsApi = {
 export const promptsApi = {
   ...createTextApi('/api/prompts'),
   list: () => request<PromptsResponse>('/api/prompts'),
-  /** Deletes the version that was opened. The returned backup can be restored. */
+  /** Deletes the version that was opened. The returned operation can be reverted. */
   remove: ({ id, contentHash, realPath }: TextSnapshot) =>
-    request<{ backup: string }>('/api/prompts/delete', {
+    request<{ backup: string; operationId: string }>('/api/prompts/delete', {
       id,
       expectedContentHash: contentHash,
       expectedRealPath: realPath,

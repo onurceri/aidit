@@ -6,6 +6,7 @@ import { displayPath } from '../../lib/paths';
 import { TOOL_LABELS } from '../../lib/prompts';
 import { promptsApi, type TextSnapshot } from '../../lib/textApi';
 import { relativeTime } from '../../lib/time';
+import { HistoryLink } from '../history/HistoryLink';
 import { CopyTextButton } from '../text/CopyTextButton';
 import { isCommand, type PromptItem } from './PromptList';
 import { TemplateForm } from './TemplateForm';
@@ -58,6 +59,7 @@ export function PromptDetail({ item, actions }: PromptDetailProps) {
             ) : null}
           </div>
           <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-1">
+            {snapshot ? <HistoryLink path={snapshot.realPath} /> : null}
             {snapshot ? actions(snapshot) : null}
           </div>
         </div>

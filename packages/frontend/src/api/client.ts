@@ -234,6 +234,31 @@ export function changeServer(
   });
 }
 
+export interface BatchItem {
+  pathEntryId: string;
+  server: ServerInput;
+  create?: boolean;
+  expectedLastModified?: string;
+  expectedAbsolutePath?: string;
+}
+
+export interface BatchResult {
+  operationId: string | null;
+  results: { pathEntryId: string; serverName: string; ok: boolean; error?: string }[];
+}
+
+/** Writes everything one confirmation covers as one change. A conflict writes nothing. */
+export function changeServers(
+  items: BatchItem[],
+  options: { item?: string; sourceAgent?: string } = {},
+): Promise<BatchResult> {
+  return request<BatchResult>('/api/config/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items, ...options, requestId: crypto.randomUUID() }),
+  });
+}
+
 /** Converts a scanned server into an input for another config, if it is portable. OAuth is not synced. */
 export function toServerInput(server: McpServer): ServerInput | null {
   if (server.transport === 'unknown' || !server.control.canEdit) return null;
@@ -357,6 +382,8 @@ export interface WriteLogHistoryEntry {
   writtenAt: string;
   trigger: 'user_form' | 'user_json' | 'sync' | 'restore';
   backupPath: string;
+  /** Null for a write from before History existed. */
+  operationId: string | null;
   contentBeforePreview: string;
   contentAfterPreview: string;
 }

@@ -6,6 +6,7 @@ import { instructionsApi, type TextSnapshot } from '../../lib/textApi';
 import { folderLabel, locationLabel, statusText } from '../../lib/instructions';
 import { displayPath } from '../../lib/paths';
 import { relativeTime } from '../../lib/time';
+import { HistoryLink } from '../history/HistoryLink';
 import { SkillMarkdown } from '../skills/SkillMarkdown';
 
 interface InstructionDetailProps {
@@ -62,6 +63,7 @@ export function InstructionDetail({ file, actions }: InstructionDetailProps) {
                 </button>
               ))}
             </div>
+            <HistoryLink path={file.realPath ?? primary.absolutePath} />
             {snapshot ? actions?.(snapshot) : null}
           </div>
         </div>

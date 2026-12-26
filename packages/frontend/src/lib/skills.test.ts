@@ -106,7 +106,7 @@ describe('errors', () => {
     ['too_large', 'too large'],
     ['unsafe_destination', 'Nothing was copied'],
     ['same_path', 'same skill'],
-    ['copy_incomplete', 'incomplete'],
+    ['operation_incomplete', 'incomplete'],
     ['path_changed', 'different location'],
   ])('explains %s', (code, text) => {
     expect(describeSkillError(coded(code, 'server text'), 'fallback')).toContain(text);

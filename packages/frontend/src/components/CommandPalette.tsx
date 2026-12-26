@@ -5,6 +5,7 @@ import {
   Search,
   Zap,
   BookOpen,
+  History,
   Wrench,
   GitCompare,
   FileText,
@@ -103,6 +104,13 @@ export function CommandPalette() {
       icon: <Wrench className="w-4 h-4" />,
       keywords: ['tools', 'onboarding', 'diagnostics', 'templates', 'profiles'],
       onSelect: () => runAction(() => navigate('/tools')),
+    },
+    {
+      id: 'history',
+      label: 'History',
+      icon: <History className="w-4 h-4" />,
+      keywords: ['history', 'undo', 'revert', 'restore', 'changes'],
+      onSelect: () => runAction(() => navigate('/history')),
     },
     {
       id: 'security',

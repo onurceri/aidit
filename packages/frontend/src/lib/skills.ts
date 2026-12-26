@@ -172,7 +172,7 @@ export function describeSkillError(err: unknown, fallback: string): string {
       return `Nothing was copied: a link in the destination would overwrite another file. ${message}.`;
     case 'same_path':
       return `Source and destination are the same skill. Choose another folder or name. ${message}.`;
-    case 'copy_incomplete':
+    case 'operation_incomplete':
       return `The copy stopped part way, so the destination is incomplete. ${message}`;
     case 'path_changed':
       return 'The file now resolves to a different location (a link changed on disk). Nothing was written there; close this and open the file again.';

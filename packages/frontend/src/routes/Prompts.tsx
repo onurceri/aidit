@@ -35,6 +35,7 @@ import {
   type ScopeFilter,
 } from '../lib/prompts';
 import { describeSkillError } from '../lib/skills';
+import { revertChange } from '../lib/historyApi';
 import { promptsApi, type TextSnapshot } from '../lib/textApi';
 
 const TITLE = 'Prompts';
@@ -119,14 +120,13 @@ export function Prompts() {
     const target = deleting;
     setDeleting(null);
     try {
-      const { backup } = await promptsApi.remove(target);
+      const { operationId } = await promptsApi.remove(target);
       select(undefined);
       await reload();
       addToast('success', `Deleted ${displayPath(target.path)}`, {
         label: 'Undo',
         onClick: () => {
-          promptsApi
-            .restore(target.id, backup, { expectedContentHash: null })
+          revertChange(operationId)
             .then(() => showSaved(target.id))
             .then(
               () => addToast('success', 'Prompt restored'),

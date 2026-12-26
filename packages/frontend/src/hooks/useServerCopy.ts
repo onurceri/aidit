@@ -1,5 +1,11 @@
 import { useCallback, useState } from 'react';
-import { changeServer, toServerInput, type ConfigResult, type McpServer } from '../api/client';
+import {
+  changeServer,
+  changeServers,
+  toServerInput,
+  type ConfigResult,
+  type McpServer,
+} from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { isConflictError } from '../lib/errors';
 
@@ -86,42 +92,52 @@ export function useServerCopy(refresh: () => Promise<void>) {
     setSyncing(true);
     setErrors(new Map());
 
-    let successCount = 0;
-    let failCount = 0;
-    let stoppedOnConflict = false;
-    let expectedLastModified = toConfig.lastModified;
+    const failed = new Map<string, string>();
+    const servers = names.flatMap((name) => {
+      const server = fromConfig.mcpServers.find((s) => s.name === name);
+      const input = server ? toServerInput(server) : null;
+      if (!input) failed.set(name, 'Server cannot be copied to another config');
+      return input ? [input] : [];
+    });
 
-    for (const name of names) {
-      try {
-        const server = fromConfig.mcpServers.find((s) => s.name === name);
-        const result = await upsert(server, toConfig, expectedLastModified);
-        expectedLastModified = result.lastModified;
-        successCount++;
-      } catch (err) {
-        setErrors((prev) => new Map(prev).set(name, errorMessage(err)));
-        failCount++;
-        if (isConflictError(err)) {
-          stoppedOnConflict = true;
-          break;
-        }
+    try {
+      const { results } =
+        servers.length === 0
+          ? { results: [] }
+          : await changeServers(
+              servers.map((server) => ({
+                pathEntryId: toConfig.pathEntryId,
+                server,
+                // A name the preview showed as free must still be free when it is written.
+                create: !toConfig.mcpServers.some((s) => s.name === server.name),
+                expectedLastModified: toConfig.lastModified,
+                expectedAbsolutePath: toConfig.absolutePath,
+              })),
+              { item: `${plural(servers.length)} to ${toLabel}` },
+            );
+      for (const result of results) {
+        if (!result.ok) failed.set(result.serverName, result.error ?? 'Failed to copy');
       }
-    }
-
-    setSyncing(false);
-    await refresh();
-
-    if (stoppedOnConflict) {
+      setErrors(failed);
+      if (failed.size === 0) {
+        addToast('success', `Copied ${plural(names.length)} to ${toLabel}`);
+      } else {
+        addToast(
+          'warning',
+          `${names.length - failed.size}/${names.length} servers copied. ${failed.size} failed.`,
+        );
+      }
+    } catch (err) {
+      setErrors(new Map(names.map((name) => [name, errorMessage(err)])));
       addToast(
         'warning',
-        `Copied ${plural(successCount)} before the destination config changed on disk. Review the latest version and retry.`,
+        isConflictError(err)
+          ? 'Nothing was copied, because the destination config changed on disk. Review the latest version and retry.'
+          : errorMessage(err),
       );
-    } else if (failCount === 0) {
-      addToast('success', `Copied ${plural(successCount)} to ${toLabel}`);
-    } else {
-      addToast(
-        'warning',
-        `${successCount}/${successCount + failCount} servers copied. ${failCount} failed.`,
-      );
+    } finally {
+      setSyncing(false);
+      await refresh();
     }
   };
 

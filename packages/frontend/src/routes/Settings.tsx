@@ -9,6 +9,7 @@ import {
   RotateCcw,
   ExternalLink,
 } from 'lucide-react';
+import { HistorySettings } from '../components/history/HistorySettings';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { Page } from '../components/Layout';
 import { displayPath } from '../lib/paths';
@@ -444,6 +445,8 @@ export function Settings() {
             </div>
           </div>
         </section>
+
+        <HistorySettings />
 
         <section className="card p-6">
           <h2 className="text-sm font-semibold text-fg mb-4">Backups</h2>

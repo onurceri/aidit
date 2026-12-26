@@ -97,6 +97,7 @@ export function CopySkillDialog({
         skipped > 0 ? `Skill copied; ${skipped} file(s) were skipped` : 'Skill copied',
         result.undoId,
         result.path,
+        result.operationId,
       );
       onCopied(result);
     } catch (err) {
@@ -106,7 +107,7 @@ export function CopySkillDialog({
       } else {
         setFailure({
           message: describeSkillError(err, 'Failed to copy skill'),
-          written: err instanceof SkillApiError ? err.written.map((f) => f.path) : [],
+          written: err instanceof SkillApiError ? err.written : [],
         });
         refresh();
       }

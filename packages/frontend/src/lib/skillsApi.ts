@@ -15,7 +15,7 @@ export class SkillApiError extends Error {
     message: string,
     public current?: ConflictCurrent,
     /** Files a failed folder copy had already written. */
-    public written: { path: string }[] = [],
+    public written: string[] = [],
   ) {
     super(message);
     this.name = 'SkillApiError';
@@ -43,7 +43,7 @@ export async function request<T>(url: string, body?: object): Promise<T> {
       typeof data.error === 'string' ? data.error : 'unknown',
       typeof data.message === 'string' ? data.message : res.statusText || 'Request failed',
       data.current,
-      Array.isArray(data.written) ? (data.written as { path: string }[]) : [],
+      Array.isArray(data.written) ? (data.written as string[]) : [],
     );
   }
   return res.json() as Promise<T>;
@@ -99,6 +99,7 @@ export interface CopyResult {
   path: string;
   destination: { scope: SkillScope };
   undoId?: string | null;
+  operationId?: string | null;
   skipped?: SkippedEntry[];
 }
 

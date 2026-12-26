@@ -2,13 +2,22 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { undoCreation } from '../api/client';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { displayPath } from '../lib/paths';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from './ToastContext';
 
-type OfferUndo = (message: string, undoId: string | null | undefined, path: string) => void;
+type OfferUndo = (
+  message: string,
+  undoId: string | null | undefined,
+  path: string,
+  operationId?: string | null,
+) => void;
 
 const UndoContext = createContext<OfferUndo | null>(null);
 
-/** Reports a write, and offers to delete the file again when aidit created it. */
+/**
+ * Reports a write. A new file can be deleted again right here; a write that replaced
+ * something leads to its entry in History.
+ */
 export function useOfferUndo(): OfferUndo {
   const offer = useContext(UndoContext);
   if (!offer) throw new Error('useOfferUndo must be used within UndoProvider');
@@ -17,17 +26,22 @@ export function useOfferUndo(): OfferUndo {
 
 export function UndoProvider({ children }: { children: ReactNode }) {
   const { addToast } = useToast();
+  const navigate = useNavigate();
   const [pending, setPending] = useState<{ undoId: string; path: string } | null>(null);
 
   const offer = useCallback<OfferUndo>(
-    (message, undoId, path) => {
+    (message, undoId, path, operationId) => {
       addToast(
         'success',
         message,
-        undoId ? { label: 'Undo', onClick: () => setPending({ undoId, path }) } : undefined,
+        undoId
+          ? { label: 'Undo', onClick: () => setPending({ undoId, path }) }
+          : operationId
+            ? { label: 'View in History', onClick: () => navigate(`/history?id=${operationId}`) }
+            : undefined,
       );
     },
-    [addToast],
+    [addToast, navigate],
   );
 
   const undo = async () => {

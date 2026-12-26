@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   GitCompareArrows,
   Settings as SettingsIcon,
+  History as HistoryIcon,
   Wrench,
   Loader,
   type LucideIcon,
@@ -38,6 +39,7 @@ const Settings = lazy(() => import('./routes/Settings').then((m) => ({ default: 
 const PathRegistry = lazy(() =>
   import('./routes/PathRegistry').then((m) => ({ default: m.PathRegistry })),
 );
+const History = lazy(() => import('./routes/History').then((m) => ({ default: m.History })));
 const Tools = lazy(() => import('./routes/Tools').then((m) => ({ default: m.Tools })));
 
 type ThemeMode = 'dark' | 'light';
@@ -60,6 +62,7 @@ const NAV_ITEMS: {
   { to: '/prompts', label: 'Prompts', icon: MessageSquareText },
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/diff', label: 'Compare & sync', icon: GitCompareArrows },
+  { to: '/history', label: 'History', icon: HistoryIcon },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ];
 
@@ -232,6 +235,7 @@ function AppShell() {
             <Route path="/instructions" element={<Instructions />} />
             <Route path="/tools" element={<Tools />} />
             <Route path="/diff" element={<DiffSync />} />
+            <Route path="/history" element={<History />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/paths" element={<PathRegistry />} />
             <Route path="*" element={<Navigate to="/" replace />} />
