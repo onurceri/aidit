@@ -46,8 +46,8 @@ export const historyApi = {
   usage: () => request<HistoryUsageResponse>(`${BASE}/usage`),
   previewCleanup: (cleanup: CleanupRequest) =>
     request<HistoryCleanupPreview>(`${BASE}/cleanup/preview`, cleanup),
-  cleanup: (cleanup: CleanupRequest, expectedDeletes: number) =>
-    request<HistoryUsageResponse>(`${BASE}/cleanup`, { ...cleanup, expectedDeletes }),
+  cleanup: (cleanup: CleanupRequest, token: string) =>
+    request<HistoryUsageResponse>(`${BASE}/cleanup`, { ...cleanup, token }),
 };
 
 /** Undo from a notification, for a change the user made a moment ago. */

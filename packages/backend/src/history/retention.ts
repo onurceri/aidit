@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { HistoryCleanupPreview, HistoryUsageResponse } from '../../../shared/history.js';
 import { prepare, transaction } from '../db/db.js';
 import {
@@ -45,6 +46,19 @@ function oldestExcept(deleted: string[]): string | null {
 const affected = ({ limits, all }: CleanupRequest) =>
   all ? finishedOperations() : operationsOverLimit(limits ?? getHistoryLimits());
 
+/** Stands for exactly these operations and settings, so a consent covers nothing else. */
+const cleanupToken = ({ limits, all }: CleanupRequest, ids: string[]) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        all,
+        limits?.maxOperations ?? null,
+        limits?.maxMegabytes ?? null,
+        [...ids].sort(),
+      ]),
+    )
+    .digest('hex');
+
 export function previewCleanup(request: CleanupRequest): HistoryCleanupPreview {
   const ids = affected(request);
   const usage = getHistoryUsage();
@@ -60,27 +74,31 @@ export function previewCleanup(request: CleanupRequest): HistoryCleanupPreview {
     awaitingReview: usage.awaiting,
     freesBytes: usage.bytes - (kept?.bytes ?? 0),
     oldestKept: oldestExcept(ids),
+    token: cleanupToken(request, ids),
   };
 }
 
-/** Deletes for good. `expectedDeletes` is the number the user agreed to. */
-export function applyCleanup(request: CleanupRequest, expectedDeletes: number): void {
-  const ids = affected(request);
-  if (ids.length !== expectedDeletes) {
-    throw new OperationError(
-      'History changed since the preview. Nothing was deleted',
-      409,
-      'stale_preview',
-    );
-  }
+/** Deletes for good. `token` comes from the preview the user agreed to. */
+export function applyCleanup(request: CleanupRequest, token: string): void {
+  // One transaction, so no other aidit process can add an operation after the check.
+  let deleted = 0;
   transaction(() => {
+    const ids = affected(request);
+    if (cleanupToken(request, ids) !== token) {
+      throw new OperationError(
+        'History changed since the preview. Nothing was deleted',
+        409,
+        'stale_preview',
+      );
+    }
     if (request.limits) {
       setSetting('history_max_operations', request.limits.maxOperations);
       setSetting('history_max_megabytes', request.limits.maxMegabytes);
     }
     deleteOperations(ids);
+    deleted = ids.length;
   });
-  if (ids.length === 0) return;
+  if (deleted === 0) return;
   try {
     compactDatabase();
   } catch (err) {

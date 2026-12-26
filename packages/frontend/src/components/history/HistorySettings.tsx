@@ -4,6 +4,7 @@ import type { HistoryCleanupPreview, HistoryUsageResponse } from '../../../../sh
 import { useToast } from '../../context/ToastContext';
 import { formatBytes } from '../../lib/format';
 import { historyApi, type CleanupRequest } from '../../lib/historyApi';
+import { errorCode } from '../../lib/skills';
 import { ConfirmModal } from '../ConfirmModal';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString();
@@ -18,6 +19,8 @@ export function HistorySettings() {
   const [pending, setPending] = useState<{
     request: CleanupRequest;
     preview: HistoryCleanupPreview;
+    /** The history changed after an earlier confirmation, so this asks again. */
+    again: boolean;
   } | null>(null);
 
   const show = useCallback((next: HistoryUsageResponse) => {
@@ -33,11 +36,23 @@ export function HistorySettings() {
     historyApi.usage().then(show, fail);
   }, [show]);
 
-  const apply = async (request: CleanupRequest, deletes: number) => {
+  const apply = async (request: CleanupRequest, { deletes, token }: HistoryCleanupPreview) => {
     setPending(null);
     try {
-      show(await historyApi.cleanup(request, deletes));
+      show(await historyApi.cleanup(request, token));
       addToast('success', deletes > 0 ? `Deleted ${deletes} from History` : 'Saved');
+    } catch (err) {
+      if (errorCode(err) === 'stale_preview') await askAgain(request);
+      else fail(err);
+    }
+  };
+
+  const askAgain = async (request: CleanupRequest) => {
+    try {
+      const preview = await historyApi.previewCleanup(request);
+      setUsage(await historyApi.usage());
+      if (preview.deletes > 0) setPending({ request, preview, again: true });
+      else setError('History changed in the meantime. Nothing was deleted');
     } catch (err) {
       fail(err);
     }
@@ -46,9 +61,9 @@ export function HistorySettings() {
   const ask = async (request: CleanupRequest) => {
     try {
       const preview = await historyApi.previewCleanup(request);
-      if (preview.deletes > 0) setPending({ request, preview });
+      if (preview.deletes > 0) setPending({ request, preview, again: false });
       else if ('all' in request) addToast('success', 'There is nothing to delete');
-      else await apply(request, 0);
+      else await apply(request, preview);
     } catch (err) {
       fail(err);
     }
@@ -133,14 +148,16 @@ export function HistorySettings() {
       <ConfirmModal
         open={pending !== null}
         title={`Delete ${pending?.preview.deletes ?? 0} changes from History?`}
-        description={`They can no longer be reverted, and this cannot be undone. It frees ${formatBytes(
+        description={`${
+          pending?.again ? 'History changed after you were asked, so nothing was deleted yet. ' : ''
+        }They can no longer be reverted, and this cannot be undone. It frees ${formatBytes(
           pending?.preview.freesBytes ?? 0,
         )}. ${pending?.preview.keeps ?? 0} changes stay${
           pending?.preview.oldestKept ? `, from ${day(pending.preview.oldestKept)} on` : ''
         }. Your files and the backups below are not touched.`}
         confirmLabel="Delete for good"
         onConfirm={() => {
-          if (pending) void apply(pending.request, pending.preview.deletes);
+          if (pending) void apply(pending.request, pending.preview);
         }}
         onCancel={() => setPending(null)}
       />

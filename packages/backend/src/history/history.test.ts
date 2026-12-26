@@ -832,7 +832,7 @@ describe('retention', () => {
     await save('b', '2');
     const all = (await app.api('/history/cleanup/preview', { all: true })).body;
     expect(all).toMatchObject({ deletes: 1, keeps: 1, awaitingReview: 1 });
-    await app.api('/history/cleanup', { all: true, expectedDeletes: 1 });
+    await app.api('/history/cleanup', { all: true, token: all.token });
     const [left] = await list();
     expect(left.item).toBe('a');
     expect((await apply(left.id)).status).toBe(200);
@@ -847,9 +847,16 @@ describe('retention', () => {
     expect(plan).toMatchObject({ deletes: 2, keeps: 2 });
     expect(await list()).toHaveLength(4);
     expect((await app.api('/history/usage')).body.maxOperations).toBe(100);
-    const wrong = await app.api('/history/cleanup', { ...limits, expectedDeletes: 1 });
+    const wrong = await app.api('/history/cleanup', {
+      ...limits,
+      maxOperations: 1,
+      token: plan.token,
+    });
     expect(wrong.status).toBe(409);
-    expect((await app.api('/history/cleanup', { ...limits, expectedDeletes: 2 })).status).toBe(200);
+    expect((await app.api('/history/cleanup', limits)).status).toBe(400);
+    expect(await list()).toHaveLength(4);
+    expect((await app.api('/history/usage')).body.maxOperations).toBe(100);
+    expect((await app.api('/history/cleanup', { ...limits, token: plan.token })).status).toBe(200);
 
     await app.start();
     expect(await list()).toHaveLength(2);
@@ -857,6 +864,24 @@ describe('retention', () => {
     expect(readFileSync(skill('c', 'SKILL.md'), 'utf-8')).toBe('3');
     expect((await app.api('/backups/t-mcp')).body.backups).toHaveLength(1);
     expect((await app.api('/config/t-mcp/history')).body.entries).toHaveLength(1);
+  });
+
+  it('deletes nothing when other changes than the agreed ones would go', async () => {
+    const { setSetting } = await import('../db/settings.js');
+    setSetting('history_max_operations', 2);
+    for (const name of ['a', 'b']) await save(name, name);
+    const plan = (await app.api('/history/cleanup/preview', { all: true })).body;
+    await save('c', 'c');
+    const items = async () => (await list()).map((entry) => entry.item);
+    expect(await items()).toEqual(['c', 'b']);
+
+    const stale = await app.api('/history/cleanup', { all: true, token: plan.token });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe('stale_preview');
+    expect(await items()).toEqual(['c', 'b']);
+    await app.start();
+    expect(await items()).toEqual(['c', 'b']);
+    expect((await apply((await list())[0].id)).status).toBe(200);
   });
 
   it('keeps the link of a revert whose source was cleaned up', async () => {

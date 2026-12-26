@@ -124,10 +124,10 @@ router.post(
 router.post(
   '/cleanup',
   handle((req) => {
-    if (!Number.isInteger(req.body.expectedDeletes)) {
-      throw invalid('"expectedDeletes" must be the number from the preview');
+    if (typeof req.body.token !== 'string') {
+      throw invalid('"token" must be the one from the preview');
     }
-    applyCleanup(cleanupRequest(req.body), req.body.expectedDeletes);
+    applyCleanup(cleanupRequest(req.body), req.body.token);
     return historyUsage();
   }),
 );

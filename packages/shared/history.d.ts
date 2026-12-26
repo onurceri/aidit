@@ -156,4 +156,6 @@ export interface HistoryCleanupPreview {
   awaitingReview: number;
   freesBytes: number;
   oldestKept: string | null;
+  /** Send back to confirm. Stops working once other operations would be deleted. */
+  token: string;
 }
