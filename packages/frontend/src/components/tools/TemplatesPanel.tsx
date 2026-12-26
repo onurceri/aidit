@@ -19,6 +19,7 @@ import { displayPath } from '../../lib/paths';
 import { ConfigFilePicker } from './ConfigFilePicker';
 import { SourceServerPicker } from './SourceServerPicker';
 import { ApplyResultList, BulkPlanPreview, ConflictModeControl } from './BulkPlanPreview';
+import { ExposureNotice } from '../ExposureNotice';
 import { ConfirmApplyModal } from './ConfirmApplyModal';
 
 interface TemplatesPanelProps {
@@ -560,6 +561,11 @@ export function TemplatesPanel({ configs }: TemplatesPanelProps) {
             : ''}{' '}
           A backup is created before each file write.
         </p>
+        <ExposureNotice
+          copies={[...(confirmed?.plan.add ?? []), ...(confirmed?.plan.overwrite ?? [])].map(
+            (op) => ({ server: op.server, target: displayPath(op.target.absolutePath) }),
+          )}
+        />
         <div className="rounded-md border border-border divide-y divide-border max-h-56 overflow-y-auto">
           {pendingOps?.map((op, index) => (
             <div

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import type { PortableSourceServer } from '../../lib/targetConfigs';
-import { getServerBadgeLabel, getServerPreviewText } from '../../lib/mcpPresentation';
+import { getServerBadgeLabel, getMaskedServerLine } from '../../lib/mcpPresentation';
 import { displayPath } from '../../lib/paths';
 
 interface SourceServerPickerProps {
@@ -112,7 +112,7 @@ export function SourceServerPicker({
                 className={`flex items-start gap-3 px-4 py-2.5 transition-colors ${
                   disabled ? 'opacity-60' : 'cursor-pointer hover:bg-hover'
                 }`}
-                title={`${source.config.absolutePath} — ${getServerPreviewText(source.server)}`}
+                title={`${source.config.absolutePath} — ${getMaskedServerLine(source.server)}`}
               >
                 <input
                   type="checkbox"
@@ -137,7 +137,7 @@ export function SourceServerPicker({
                     ) : null}
                   </div>
                   <p className="mt-0.5 font-mono text-xs text-fg-2 truncate">
-                    {getServerPreviewText(source.server)}
+                    {getMaskedServerLine(source.server)}
                   </p>
                   <p className="mt-0.5 text-[11px] text-fg-3 truncate">
                     {source.config.label} · {displayPath(source.config.absolutePath)}

@@ -50,7 +50,7 @@ export interface ProfileParseFailure {
 export type ProfileParseResult = ({ ok: true } & ParsedProfile) | ProfileParseFailure;
 
 const SENSITIVE_KEY_RE =
-  /(token|secret|passw(or)?d|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|authorization)/i;
+  /(token|secret|passw(or)?d|passwd|passphrase|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|cookie|authorization)/i;
 const SENSITIVE_AUTH_RE = /(^|[_\-.])auth($|[_\-.])/i;
 /**
  * Names such as OPENAI_KEY, GITHUB_PAT, BEARER or X-Session-Id. Matched as whole
@@ -83,11 +83,11 @@ const INLINE_FLAG_RE = new RegExp(
 );
 const URL_IN_TEXT_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'<>]+/g;
 
-function isSensitiveKey(key: string): boolean {
+export function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_RE.test(key) || SENSITIVE_AUTH_RE.test(key) || SENSITIVE_WORD_RE.test(key);
 }
 
-function hasTokenShape(value: string): boolean {
+export function hasTokenShape(value: string): boolean {
   return TOKEN_SHAPES.some((pattern) => pattern.test(value));
 }
 
@@ -103,7 +103,7 @@ function containsSecretPattern(value: string): boolean {
  * True when nothing literal is left besides references and the harmless syntax
  * around them, e.g. `Bearer ${TOKEN}` or `session=${SESSION}`.
  */
-function isReferenceOnly(value: string): boolean {
+export function isReferenceOnly(value: string): boolean {
   const rest = value.replace(ANY_REF_RE, '');
   if (rest === value) return false;
   return !/[A-Za-z0-9]/.test(rest.replace(/\b(?:Bearer|Basic|Token|ApiKey)\b|[A-Za-z_-]+=/gi, ''));
@@ -132,7 +132,7 @@ function safeDecode(value: string): string {
   }
 }
 
-function redactParams(params: string): string {
+export function redactParams(params: string): string {
   return params
     .split('&')
     .map((pair) => {
@@ -157,7 +157,7 @@ function keepUserinfo(userinfo: string): boolean {
 }
 
 /** Edits the URL text in place, so references and formatting survive untouched. */
-function redactUrl(raw: string): string {
+export function redactUrl(raw: string): string {
   // The scheme is optional so that `${BASE_URL}/path?token=...` is covered too.
   const match = /^((?:[A-Za-z][A-Za-z0-9+.-]*:\/\/)?)([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(
     raw,
@@ -214,7 +214,7 @@ function redactEnvArg(arg: string, allowSpaces: boolean): string {
   return isLiteralSecret(match[2]) ? `${match[1]}=${placeholderFor(match[1])}` : arg;
 }
 
-function redactStringValue(
+export function redactStringValue(
   raw: string,
   placeholderSource: string,
 ): { value: string; changed: boolean } {
@@ -242,7 +242,7 @@ function redactArg(arg: string): string {
   return containsSecretPattern(value.replace(ANY_REF_RE, '')) ? '${REDACTED}' : value;
 }
 
-function redactArgs(args: string[]): { args: string[]; changedIndexes: number[] } {
+export function redactArgs(args: string[]): { args: string[]; changedIndexes: number[] } {
   let pendingSensitiveFlag: string | null = null;
   const out = args.map((arg, index) => {
     const trimmed = arg.trim();

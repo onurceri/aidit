@@ -8,6 +8,7 @@ import {
   Wrench,
   GitCompare,
   FileText,
+  KeyRound,
   MessageSquareText,
   Settings,
   Database,
@@ -102,6 +103,13 @@ export function CommandPalette() {
       icon: <Wrench className="w-4 h-4" />,
       keywords: ['tools', 'onboarding', 'diagnostics', 'templates', 'profiles'],
       onSelect: () => runAction(() => navigate('/tools')),
+    },
+    {
+      id: 'security',
+      label: 'Security',
+      icon: <KeyRound className="w-4 h-4" />,
+      keywords: ['keys', 'secrets', 'tokens', 'exposed'],
+      onSelect: () => runAction(() => navigate('/tools?tab=security')),
     },
     {
       id: 'diff',

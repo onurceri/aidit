@@ -1,4 +1,5 @@
 import type { McpServer } from '../api/client';
+import { maskSecrets } from './exposure';
 
 /** Servers the agent ships itself (opencode/Goose built-ins, Zed extensions). */
 export function isBuiltInServer(server: McpServer): boolean {
@@ -19,4 +20,10 @@ export function getServerPreviewText(server: McpServer): string {
   if (cmd) return cmd;
   if (isBuiltInServer(server)) return 'Built into the agent';
   return 'Managed by config';
+}
+
+/** Command or URL with its arguments, for lists that servers are copied from. */
+export function getMaskedServerLine(server: McpServer): string {
+  const args = maskSecrets(server.args ?? []) as string[];
+  return [maskSecrets(getServerPreviewText(server)), ...args].join(' ');
 }

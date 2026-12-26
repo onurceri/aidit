@@ -99,7 +99,7 @@ Keep prompts as plain Markdown files, fill in `{{branch}}` or any other variable
 
 ### Check, set up and share from one page
 
-The **Tools** page finds missing commands, empty environment variables and malformed URLs without running anything or touching the network. It also walks you through first-time setup, puts a template or an existing server into many configs at once with a preview, and exports a set of servers as a profile with recognised secrets replaced by placeholders.
+The **Tools** page finds missing commands, empty environment variables and malformed URLs without running anything or touching the network. Its **Security** tab names the settings that may hold a key in plain text, without showing the key. It also walks you through first-time setup, puts a template or an existing server into many configs at once with a preview, and exports a set of servers as a profile with recognised secrets replaced by placeholders.
 
 <p align="center">
   <picture>

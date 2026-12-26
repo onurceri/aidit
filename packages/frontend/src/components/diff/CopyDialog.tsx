@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { PendingCopy } from '../../hooks/useServerCopy';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { ExposureNotice } from '../ExposureNotice';
 import { DiffView } from '../DiffView';
 import { comparableEntry, copyKind } from '../../lib/compare';
 import { displayPath } from '../../lib/paths';
@@ -88,6 +89,9 @@ export function CopyDialog({ pendingCopy, busy, onConfirm, onCancel }: CopyDialo
                 </p>
               </div>
             ) : null}
+            <ExposureNotice
+              copies={[{ server: pendingCopy.server, target: displayPath(toConfig.absolutePath) }]}
+            />
             <div className="mt-4">
               <p className="text-xs font-medium text-fg-2 mb-1.5">Preview (secrets masked)</p>
               <div className="card overflow-auto max-h-72">

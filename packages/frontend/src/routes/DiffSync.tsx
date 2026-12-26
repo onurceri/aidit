@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { useScan } from '../hooks/useScan';
 import { useServerCopy, type PendingCopy, type PendingSync } from '../hooks/useServerCopy';
-import { ConfirmModal } from '../components/ConfirmModal';
+import { ExposureNotice } from '../components/ExposureNotice';
+import { ConfirmApplyModal } from '../components/tools/ConfirmApplyModal';
 import { CompareSection } from '../components/diff/CompareSection';
 import { CopyDialog } from '../components/diff/CopyDialog';
 import { DifferentRow } from '../components/diff/DifferentRow';
@@ -226,18 +227,26 @@ export function DiffSync() {
       </div>
 
       {pendingSync ? (
-        <ConfirmModal
+        <ConfirmApplyModal
           open
           title={`Copy ${count} servers to ${pendingSync.toLabel}?`}
           description={`${pendingSync.names.join(', ')} will be added to ${displayPath(pendingSync.toConfig.absolutePath)}. A backup is kept.`}
           confirmLabel={`Copy ${count} servers`}
-          variant="default"
           onConfirm={() => {
             setPendingSync(null);
             void syncAll(pendingSync);
           }}
           onCancel={() => setPendingSync(null)}
-        />
+        >
+          <ExposureNotice
+            copies={pendingSync.fromConfig.mcpServers
+              .filter((server) => pendingSync.names.includes(server.name))
+              .map((server) => ({
+                server,
+                target: displayPath(pendingSync.toConfig.absolutePath),
+              }))}
+          />
+        </ConfirmApplyModal>
       ) : null}
 
       {pendingCopy ? (
