@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DialectId, NormalizedServer } from '../scanner/dialects.js';
+import { parseContent } from '../scanner/formats.js';
+import { extractMcp } from '../scanner/mcpExtractor.js';
 import type { ConfigFormat } from '../scanner/types.js';
 import { validateConfig } from '../validation/index.js';
 import { applyServerOperation, type ServerOperation } from './mcpMutations.js';
@@ -107,12 +109,49 @@ describe('transport changes', () => {
 });
 
 describe('an empty list where an object belongs', () => {
-  it('is rejected instead of being filled as a list', () => {
+  const upsert: ServerOperation = { op: 'upsert', server: local('new') };
+
+  it('counts as no servers', () => {
     const text = '{"mcpServers": []}';
-    expect(validateConfig(text, 'json', 'mcp-servers').valid).toBe(false);
-    expect(() => run(text, 'json', 'mcp-servers', { op: 'upsert', server: local('new') })).toThrow(
+    expect(validateConfig(text, 'json', 'mcp-servers').valid).toBe(true);
+    expect(extractMcp(JSON.parse(text), 'mcp-servers')).toMatchObject({
+      dialect: 'mcp-servers',
+      canAddServers: true,
+      servers: [],
+    });
+  });
+
+  it('becomes an object with the first server and keeps the rest of the file', () => {
+    const text =
+      '{\n  // mine\n  "theme": [1,2],\n  "mcpServers": [], // none\n  "z": {"a":1}\n}\n';
+    const out = run(text, 'jsonc', 'mcp-servers', upsert);
+    expect(out.startsWith('{\n  // mine\n  "theme": [1,2],\n  "mcpServers": {\n    "new": {')).toBe(
+      true,
+    );
+    expect(out.endsWith('}, // none\n  "z": {"a":1}\n}\n')).toBe(true);
+    expect(validateConfig(out, 'jsonc', 'mcp-servers').valid).toBe(true);
+  });
+
+  it('is replaced where it stands', () => {
+    const vscode = run('{"mcp": {"servers": []}}', 'json', 'vscode', upsert);
+    expect(JSON.parse(vscode)).toMatchObject({ mcp: { servers: { new: { command: 'npx' } } } });
+    expect(JSON.parse(vscode)).not.toHaveProperty('servers');
+
+    const toml = run('# top\nmcp_servers = []\n', 'toml', 'codex', upsert);
+    expect(toml).toContain('# top\n');
+    expect(toml).toContain('[mcp_servers.new]\ncommand = "npx"');
+
+    const yaml = run('# top\nmcp_servers: []\nz: 1 # end\n', 'yaml', 'hermes', upsert);
+    expect(yaml).toContain('# top\n');
+    expect(yaml).toContain('z: 1 # end');
+    expect(extractMcp(parseContent(yaml, 'yaml').parsed, 'hermes').servers).toHaveLength(1);
+  });
+
+  it('stays a list for tools that use one, and a filled list is never replaced', () => {
+    const list = JSON.parse(run('{"mcpServers": []}', 'json', 'continue', upsert));
+    expect(list.mcpServers).toHaveLength(1);
+    expect(() => run('{"context_servers": [1]}', 'json', 'zed', upsert)).toThrow(
       /incompatible shape/,
     );
-    expect(validateConfig(text, 'json', 'continue').valid).toBe(true);
   });
 });

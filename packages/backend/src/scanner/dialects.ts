@@ -915,6 +915,8 @@ export function collectionStatus(
     current = current[key];
     if (i < path.length - 1 && !isRecord(current)) return 'incompatible';
   }
+  // An empty list holds no servers, so it can become the object this layout needs.
+  if (dialect.shape === 'record' && isEmptyList(current)) return 'absent';
   return (dialect.shape === 'array' ? Array.isArray(current) : isRecord(current))
     ? 'present'
     : 'incompatible';
@@ -930,6 +932,17 @@ export interface ResolvedDialect {
 
 function findPresent(root: Raw, dialect: Dialect): string[] | undefined {
   return dialect.collections.find((path) => collectionStatus(root, dialect, path) === 'present');
+}
+
+/** Where a missing collection is created: in place of an empty list, else at the default path. */
+function creationPath(root: Raw, dialect: Dialect): string[] {
+  return (
+    dialect.collections.find(
+      (path) =>
+        collectionStatus(root, dialect, path) === 'absent' &&
+        isEmptyList(getCollection(root, path)),
+    ) ?? dialect.collections[0]
+  );
 }
 
 /**
@@ -949,7 +962,7 @@ export function resolveDialect(
     const dialect = DIALECTS[preferred];
     const path = findPresent(obj, dialect);
     if (path) return { dialect, path, present: true };
-    return { dialect, path: dialect.collections[0], present: false };
+    return { dialect, path: creationPath(obj, dialect), present: false };
   }
 
   if (preferred) {
@@ -979,7 +992,7 @@ export function resolveDialect(
 
   if (preferred) {
     const dialect = DIALECTS[preferred];
-    return { dialect, path: dialect.collections[0], present: false };
+    return { dialect, path: creationPath(obj, dialect), present: false };
   }
   return null;
 }

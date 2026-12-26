@@ -29,7 +29,7 @@ describe('applyServerOperation hardening', () => {
 
     expect(() =>
       applyServerOperation(
-        '{"servers":[]}',
+        '{"servers":["x"]}',
         'json',
         'vscode',
         {},

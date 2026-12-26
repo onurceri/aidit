@@ -61,6 +61,10 @@ function ensureCollection(root: Raw, path: string[], shape: 'record' | 'array'):
 
     const existing = current[key];
     if (last) {
+      if (shape === 'record' && Array.isArray(existing) && existing.length === 0) {
+        current[key] = {};
+        continue;
+      }
       const valid = shape === 'array' ? Array.isArray(existing) : isRecord(existing);
       if (!valid) {
         throw new SafeWriteError(
@@ -238,6 +242,7 @@ export function applyServerOperation(
     throw new SafeWriteError('aidit does not know how this file stores MCP servers', 400);
   }
   const { dialect, path } = resolved;
+  const wasList = dialect.shape === 'record' && Array.isArray(getCollection(parsed, path));
   const collection = ensureCollection(parsed, path, dialect.shape);
   const changed: (string | number)[][] = [];
   const toggleable = canToggle(dialect, options);
@@ -368,7 +373,8 @@ export function applyServerOperation(
           changed.push(entryPath(originalName));
         }
         collection[name] = encoded;
-        changed.push(entryPath(name));
+        // An empty list is replaced as a whole by the object that holds the entry.
+        changed.push(wasList ? path : entryPath(name));
       }
       break;
     }

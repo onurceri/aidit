@@ -40,7 +40,7 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - Changing a TOML server between local and remote no longer removes the comments of the whole file when its `env` or header table goes away too.
 - Adding or deleting a server in a JSON config no longer reformats the entries next to it.
 - Switching a server from a command to a URL removes the command's old `args`.
-- An empty list such as `"mcpServers": []` is rejected for tools that need an object, instead of being filled as a list.
+- An empty list such as `"mcpServers": []` counts as no servers for tools that need an object. Adding the first server replaces it with an object instead of filling the list.
 - The template of a new skill takes the name typed for its folder.
 - The command palette opens with an empty search.
 - Previews and the compare page also cover keys inside arguments, URLs and ordinary fields.

@@ -16,7 +16,7 @@ describe('extractMcp hardening', () => {
       canAddServers: false,
       servers: [],
     });
-    expect(extractMcp({ servers: [] }, 'vscode')).toMatchObject({
+    expect(extractMcp({ servers: ['x'] }, 'vscode')).toMatchObject({
       dialect: 'vscode',
       canAddServers: false,
       servers: [],
@@ -68,7 +68,7 @@ describe('extractMcp hardening', () => {
 describe('validateConfig hardening', () => {
   it('rejects malformed collections and invalid entries', () => {
     expect(validateConfig('{"mcpServers":"oops"}', 'json').valid).toBe(false);
-    expect(validateConfig('{"servers":[]}', 'json', 'vscode').valid).toBe(false);
+    expect(validateConfig('{"servers":["x"]}', 'json', 'vscode').valid).toBe(false);
     expect(validateConfig('{"mcpServers":{"good":{"command":"x"},"bad":null}}', 'json').valid).toBe(
       false,
     );
