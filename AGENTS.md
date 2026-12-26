@@ -83,7 +83,7 @@ src/
   components/             # AgentCard, McpServerForm, JsonEditor, SkillPreview, SkillEditor, DiffView, TextDiff, PathTable, LiveIndicator, ConfirmModal, ConfigHistory, CommandPalette; page parts in mcp/, diff/, skills/, tools/
   context/                # ScanContext, WsContext, ToastContext
   hooks/                  # useScan, useWatcher (event subscription), useEditSession, useUnsavedGuard, useServerCopy, useDialogFocus
-  lib/                    # time.ts (relative-time helpers), icons.ts (agent→icon map), mcpPresentation.ts (server badges), monaco.ts (bundles Monaco locally — no CDN)
+  lib/                    # time.ts (relative-time helpers), icons.ts (agent→icon map), mcpPresentation.ts (server badges), profile.ts (key recognition, redaction), exposure.ts (Security report, masking), monaco.ts (bundles Monaco locally — no CDN)
   api/client.ts           # Typed fetch wrappers for all endpoints; uses relative /api/... URLs (Vite proxy in dev, same-origin in prod)
 ```
 

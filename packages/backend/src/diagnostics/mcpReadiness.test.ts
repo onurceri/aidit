@@ -165,6 +165,18 @@ describe('checkServerReadiness url checks', () => {
     expect(JSON.stringify(result)).not.toContain('NAME');
   });
 
+  it('does not warn about a key in the URL when it is a secret:// reference', () => {
+    const check = (url: string) =>
+      checkServerReadiness(server({ transport: 'http', command: undefined, url }), {
+        env: {},
+      }).checks.find((c) => c.id === 'url')?.status;
+    expect(check('https://x.dev/mcp?api_key=secret://NAME')).toBe('ok');
+    expect(check('https://x.dev/mcp?api_key=secret%3A%2F%2FNAME')).toBe('ok');
+    expect(check('https://u:secret%3A%2F%2FNAME@x.dev/mcp')).toBe('ok');
+    expect(check('https://x.dev/mcp?api_key=secret://NAME&token=plain')).toBe('warn');
+    expect(check('https://x.dev/mcp?api_key=secret://NAME%20plain')).toBe('warn');
+  });
+
   it('rejects malformed URLs and unsupported protocols', () => {
     const malformed = checkServerReadiness(
       server({ transport: 'sse', command: undefined, url: 'not a url' }),

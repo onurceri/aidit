@@ -55,7 +55,10 @@ const MAX_SERVERS = 1000;
 const MAX_ITEMS = 200;
 
 const ENV_REF_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)/g;
-const SECRET_REF_RE = /(?<![A-Za-z0-9_])secret(?::\/\/|%3A%2F%2F)[A-Za-z0-9_]/i;
+const SECRET_REF_RE = /(?<![A-Za-z0-9_])secret(?::\/\/|%3[Aa]%2[Ff]%2[Ff])[A-Za-z0-9_]/;
+/** A whole value that is a reference, so there is no key in it to warn about. */
+const ONLY_SECRET_REF_RE =
+  /^(?:Bearer\s+)?secret(?::\/\/|%3[Aa]%2[Ff]%2[Ff])[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 const PLACEHOLDER_RE =
   /^(?:<[^>]+>|your[_-][a-z0-9_-]+|replace[_-]?me|change[_-]?me|todo|xxx+|\*{3,})$/i;
 const SENSITIVE_PARAM_RE =
@@ -366,12 +369,13 @@ function urlCheck(server: DiagnosticServerInput, options: ReadinessOptions): Rea
   }
 
   const warnings: string[] = [];
-  if (parsed.username || parsed.password) {
+  const login = parsed.password || parsed.username;
+  if (login && !ONLY_SECRET_REF_RE.test(login)) {
     warnings.push('URL contains embedded credentials; move them to headers or env');
   }
-  const sensitiveParams = [...parsed.searchParams.keys()].filter((key) =>
-    SENSITIVE_PARAM_RE.test(key),
-  );
+  const sensitiveParams = [...parsed.searchParams]
+    .filter(([key, value]) => SENSITIVE_PARAM_RE.test(key) && !ONLY_SECRET_REF_RE.test(value))
+    .map(([key]) => key);
   if (sensitiveParams.length > 0) {
     warnings.push(
       `URL query contains sensitive-looking parameter names: ${[...new Set(sensitiveParams)].join(', ')}`,
