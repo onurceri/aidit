@@ -14,6 +14,10 @@ Entries under [Unreleased] describe the `main` branch and are not on npm yet.
 - The dashboard now needs a browser from 2023 or later: Chrome 111, Safari 16.4 or Firefox 128.
 - Upgraded to React 19, Tailwind CSS 4, Vite 8, Express 5, react-markdown 10 and lucide-react 1.
 
+### Fixed
+
+- The raw editor and the history view no longer underline comments and trailing commas in JSONC files as errors.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

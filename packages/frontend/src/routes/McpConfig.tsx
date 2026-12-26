@@ -24,7 +24,7 @@ import {
 } from '../lib/mcpTargets';
 import { displayPath } from '../lib/paths';
 
-const EDITOR_LANGUAGE = { json: 'json', jsonc: 'json', yaml: 'yaml', toml: 'ini' } as const;
+const EDITOR_LANGUAGE = { json: 'json', jsonc: 'jsonc', yaml: 'yaml', toml: 'ini' } as const;
 
 export function McpConfig() {
   const { agentId } = useParams<{ agentId: string }>();
@@ -297,6 +297,7 @@ export function McpConfig() {
         <ConfigHistory
           pathEntryId={config.pathEntryId}
           configLabel={label}
+          language={EDITOR_LANGUAGE[config.format]}
           onClose={() => setShowHistory(false)}
           onRestoreComplete={() => {
             editor.clearConflict();
