@@ -390,6 +390,31 @@ export function mergeClaudeProjection(
   return serializeContent(physicalRaw, parsed, format, [['projects', workspace, 'mcpServers']]);
 }
 
+/**
+ * Puts a recorded `claudeProjectionEditText` back into the latest physical text. Without
+ * servers in it, only the project's `mcpServers` goes; the project entry itself stays.
+ */
+export function restoreClaudeProjection(
+  physicalRaw: string,
+  workspaceDir: string,
+  projectionText: string,
+): string {
+  const { parsed } = parseContent(projectionText, 'json');
+  if (parsed?.mcpServers !== undefined) {
+    return mergeClaudeProjection(
+      physicalRaw,
+      workspaceDir,
+      validateClaudeProjectionContent(projectionText),
+    );
+  }
+  const physical = parseContent(physicalRaw, 'json').parsed;
+  const workspace = resolve(workspaceDir);
+  const project = isRecord(physical?.projects) ? physical.projects[workspace] : undefined;
+  if (!physical || !isRecord(project) || project.mcpServers === undefined) return physicalRaw;
+  delete project.mcpServers;
+  return serializeContent(physicalRaw, physical, 'json', [['projects', workspace, 'mcpServers']]);
+}
+
 export function validateClaudeProjectionContent(content: string): Record<string, unknown> {
   const { parsed, error } = parseContent(content, 'json');
   if (error || !parsed) {

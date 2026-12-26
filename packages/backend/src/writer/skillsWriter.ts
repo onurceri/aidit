@@ -1,11 +1,7 @@
 import {
-  chmodSync,
   existsSync,
-  lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -14,8 +10,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { canonicalizePath } from '../canonicalPath.js';
 import { BACKUP_BASE } from '../dataDir.js';
+import type { OperationAction } from '../db/operations.js';
 import { getSetting } from '../db/settings.js';
 import { ensurePrivateDir, setPrivateFileMode } from '../privateFs.js';
+import { runOperation, type OperationMeta, type PlannedTarget } from './operations.js';
+
+export { hasSymlinkComponent } from './fileState.js';
 
 export const SKILLS_BACKUP_BASE = join(BACKUP_BASE, 'skills');
 
@@ -64,43 +64,6 @@ export function hashContent(content: string): string {
 function fileBackupDir(absolutePath: string): string {
   const key = createHash('sha256').update(absolutePath, 'utf-8').digest('hex').slice(0, 32);
   return join(SKILLS_BACKUP_BASE, key);
-}
-
-function isMissingPathError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: string }).code === 'ENOENT'
-  );
-}
-
-/** True when any existing component of `path` is a symlink. */
-export function hasSymlinkComponent(path: string): boolean {
-  let current = path;
-  for (;;) {
-    try {
-      if (lstatSync(current).isSymbolicLink()) return true;
-    } catch {
-      /* this component does not exist yet */
-    }
-    const parent = dirname(current);
-    if (parent === current) return false;
-    current = parent;
-  }
-}
-
-/**
- * Refuses to write when `path` no longer resolves to the `realPath` that was
- * authorised, or when a link has appeared somewhere along the real path.
- */
-function assertSamePhysicalTarget(path: string, realPath: string): void {
-  if (canonicalizePath(path) !== realPath || hasSymlinkComponent(realPath)) {
-    throw Object.assign(new Error('The file now resolves to a different location'), {
-      statusCode: 409,
-      code: 'path_changed',
-    });
-  }
 }
 
 export function readSkillSnapshot(absolutePath: string): SkillSnapshot {
@@ -217,6 +180,7 @@ export interface SafeSkillWriteOptions {
   expectedContentHash?: string | null;
   /** Set false when restoring to skip conflict checks (not currently used by routes). */
   checkConflict?: boolean;
+  record?: WriteRecord;
   /** Canonical target that was authorised. The write fails if the path resolves elsewhere. */
   realPath?: string;
 }
@@ -228,6 +192,9 @@ export interface SafeSkillWriteResult {
   lastModified: string;
   contentHash: string;
   backupPath: string | null;
+  /** Null when the file already held this content, so nothing was written. */
+  operationId: string | null;
+  created: boolean;
 }
 
 export function assertNoSkillConflict(before: SkillSnapshot, options: SafeSkillWriteOptions): void {
@@ -256,87 +223,49 @@ export function assertNoSkillConflict(before: SkillSnapshot, options: SafeSkillW
   }
 }
 
-/**
- * Binary-safe backup and atomic write to the canonical `realPath`, so a symlink
- * at `path` survives. `executable` replaces the execute bits when supplied.
- */
-export function writeSkillBytes(
-  path: string,
-  realPath: string,
-  data: Buffer,
-  executable?: number,
-): string | null {
-  assertSamePhysicalTarget(path, realPath);
-  const exists = existsSync(realPath);
-
-  let backupPath: string | null = null;
-  if (exists) {
-    try {
-      backupPath = createBackupForFile(realPath, readFileSync(realPath));
-    } catch (err) {
-      throw Object.assign(
-        new Error(`Failed to create backup: ${err instanceof Error ? err.message : String(err)}`),
-        { statusCode: 500 },
-      );
-    }
-  }
-
-  const targetDir = dirname(realPath);
-  const currentMode = exists ? statSync(realPath).mode & 0o777 : 0o644;
-  const mode = executable === undefined ? currentMode : (currentMode & ~0o111) | executable;
-  let tempPath: string | null = null;
-
-  try {
-    mkdirSync(targetDir, { recursive: true });
-    assertSamePhysicalTarget(path, realPath);
-    tempPath = join(targetDir, `.${basename(realPath)}.aidit-${randomBytes(6).toString('hex')}`);
-    writeFileSync(tempPath, data, { mode, flag: 'wx' });
-    if (exists || executable !== undefined) {
-      try {
-        chmodSync(tempPath, mode);
-      } catch {
-        /* best effort */
-      }
-    }
-    renameSync(tempPath, realPath);
-  } catch (err) {
-    if (tempPath) {
-      try {
-        unlinkSync(tempPath);
-      } catch {
-        /* ignore */
-      }
-    }
-    if (typeof err === 'object' && err !== null && 'statusCode' in err) throw err;
-    if (isMissingPathError(err)) {
-      throw Object.assign(new Error('File disappeared while writing'), { statusCode: 409 });
-    }
-    throw Object.assign(
-      new Error(`Failed to write file: ${err instanceof Error ? err.message : String(err)}`),
-      { statusCode: 500 },
-    );
-  }
-
-  try {
-    pruneSkillBackups(realPath);
-  } catch {
-    /* non-fatal */
-  }
-
-  return backupPath;
+/** Keeps the `.bak` copies that the per-file backup list shows. */
+export function skillBackupHooks(realPath: string): Pick<PlannedTarget, 'backup' | 'written'> {
+  return {
+    backup: (before) => createBackupForFile(realPath, before),
+    written: () => pruneSkillBackups(realPath),
+  };
 }
 
-/** Checks for conflicts, then backs up and atomically writes a text skill file. */
+/** Where a write belongs in History. */
+export interface WriteRecord extends OperationMeta {
+  logicalId: string;
+  scope: 'global' | 'project';
+}
+
+const defaultRecord = (path: string, action: OperationAction): WriteRecord => ({
+  area: 'skill',
+  action,
+  item: basename(dirname(path)),
+  logicalId: `skill:${path}`,
+  scope: 'project',
+});
+
+/** Checks for conflicts, then backs up and atomically writes a text file. */
 export function safeWriteSkillFile(
   absolutePath: string,
   content: string,
   options: SafeSkillWriteOptions = {},
 ): SafeSkillWriteResult {
   const realPath = options.realPath ?? canonicalizePath(absolutePath);
-  assertSamePhysicalTarget(absolutePath, realPath);
-  assertNoSkillConflict({ ...readSkillSnapshot(realPath), path: absolutePath }, options);
-
-  const backupPath = writeSkillBytes(absolutePath, realPath, Buffer.from(content, 'utf-8'));
+  const record = options.record ?? defaultRecord(absolutePath, 'edit');
+  const { operationId, targets } = runOperation(record, [
+    {
+      ...skillBackupHooks(realPath),
+      logicalId: record.logicalId,
+      path: absolutePath,
+      realPath,
+      scope: record.scope,
+      agent: record.agent,
+      after: { content: Buffer.from(content, 'utf-8') },
+      check: () =>
+        assertNoSkillConflict({ ...readSkillSnapshot(realPath), path: absolutePath }, options),
+    },
+  ]);
 
   return {
     path: absolutePath,
@@ -344,16 +273,31 @@ export function safeWriteSkillFile(
     content,
     lastModified: statSync(realPath).mtime.toISOString(),
     contentHash: hashContent(content),
-    backupPath,
+    backupPath: targets[0].backupPath,
+    operationId,
+    created: targets[0].before.state === 'missing',
   };
 }
 
 /** Deletes a file that is still the version the user saw. Returns the backup kept of it. */
-export function deleteTextFile(path: string, realPath: string, expectedHash: string): string {
-  assertSamePhysicalTarget(path, realPath);
-  assertNoSkillConflict(readSkillSnapshot(realPath), { expectedContentHash: expectedHash });
-  const backupPath = createBackupForFile(realPath, readFileSync(realPath));
-  unlinkSync(realPath);
-  pruneSkillBackups(realPath);
-  return backupPath;
+export function deleteTextFile(
+  path: string,
+  realPath: string,
+  expectedHash: string,
+  record: WriteRecord = defaultRecord(path, 'delete'),
+): { backupPath: string; operationId: string } {
+  const { operationId, targets } = runOperation(record, [
+    {
+      ...skillBackupHooks(realPath),
+      logicalId: record.logicalId,
+      path,
+      realPath,
+      scope: record.scope,
+      agent: record.agent,
+      after: null,
+      check: () =>
+        assertNoSkillConflict(readSkillSnapshot(realPath), { expectedContentHash: expectedHash }),
+    },
+  ]);
+  return { backupPath: targets[0].backupPath as string, operationId: operationId as string };
 }

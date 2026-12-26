@@ -4,6 +4,7 @@ import { createServer, type ServerOptions } from './server.js';
 import { attachWsServer, closeAllClients } from './watcher/wsServer.js';
 import { initializeWatcher } from './watcher/fileWatcher.js';
 import { initializeRegistry } from './registry/pathRegistry.js';
+import { reconcileOperations } from './writer/operations.js';
 import { scan } from './scanner/index.js';
 
 const HOST = '127.0.0.1';
@@ -19,6 +20,7 @@ export async function startServer(
   const port = options.port ?? DEFAULT_PORT;
 
   initializeRegistry();
+  reconcileOperations();
 
   const { httpServer } = createServer({
     frontendDistPath: options.frontendDistPath,

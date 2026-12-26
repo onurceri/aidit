@@ -9,6 +9,8 @@ interface SettingRow {
 const DEFAULTS: Record<string, string> = {
   api_port: '3001',
   backup_retention: '10',
+  history_max_operations: '100',
+  history_max_megabytes: '256',
   project_scan_dirs: '[]',
   active_project_dir: 'null',
 };

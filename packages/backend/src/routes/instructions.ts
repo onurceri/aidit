@@ -15,6 +15,15 @@ router.get('/', (_req, res) => {
   res.status(200).json(result);
 });
 
-addTextFileRoutes(router, { resolve: resolveInstruction });
+/** AGENTS.md is read by many tools, so it belongs to none of them. */
+function instructionAgent(id: string): string | null {
+  if (/claude/i.test(id)) return 'claude-code';
+  return /codex|AGENTS\.override\.md$/.test(id) ? 'codex' : null;
+}
+
+addTextFileRoutes(router, {
+  resolve: resolveInstruction,
+  owner: (id) => ({ area: 'instruction', agent: instructionAgent(id) }),
+});
 
 export default router;

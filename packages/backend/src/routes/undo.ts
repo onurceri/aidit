@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { undoCreation } from '../writer/undoCreate.js';
+import { undoCreation } from '../history/recover.js';
 import { sendTextError } from './textFiles.js';
 
 const router: ReturnType<typeof Router> = Router();

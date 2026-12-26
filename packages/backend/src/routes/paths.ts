@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +6,8 @@ import { DATA_DIR } from '../dataDir.js';
 import { getSetting } from '../db/settings.js';
 import { ensurePrivateDir, setPrivateFileMode } from '../privateFs.js';
 import { normalizeRetention } from '../writer/backupManager.js';
+import { findInvalidEntry, recordRegistryChange } from '../history/registryHistory.js';
+import { OperationError } from '../writer/errors.js';
 import { loadRegistry, saveRegistry } from '../registry/pathRegistry.js';
 import type { PathEntry } from '../registry/pathRegistry.js';
 import { BUILTIN_PATHS } from '../registry/builtins.js';
@@ -26,26 +28,6 @@ const BACKUP_BASE = join(DATA_DIR, 'backups', 'path-registry');
  * suffix. Pruning never touches anything else in the directory.
  */
 const BACKUP_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-[0-9a-f]{8})?\.json$/;
-
-const REQUIRED_FIELDS = ['id', 'label', 'path', 'type', 'scope', 'source'] as const;
-
-/** Entry ids become backup directory names, so they must be plain path segments. */
-const ENTRY_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-const ENTRY_TYPES = new Set(['mcp-config', 'skills-dir', 'unknown']);
-const ENTRY_SCOPES = new Set(['global', 'project']);
-const ENTRY_SOURCES = new Set(['builtin', 'user']);
-
-function validateEntryValues(entry: Record<string, unknown>): string | null {
-  const id = entry.id as string;
-  if (!ENTRY_ID.test(id) || id.includes('..')) return 'id';
-  if (!ENTRY_TYPES.has(entry.type as string)) return 'type';
-  if (!ENTRY_SCOPES.has(entry.scope as string)) return 'scope';
-  if (!ENTRY_SOURCES.has(entry.source as string)) return 'source';
-  if (entry.agent !== undefined && entry.agent !== null && typeof entry.agent !== 'string') {
-    return 'agent';
-  }
-  return null;
-}
 
 function backupRegistry(): string {
   ensurePrivateDir(BACKUP_BASE);
@@ -94,6 +76,13 @@ function asyncReinit(): void {
   });
 }
 
+function sendRegistryError(res: Response, err: unknown, code: string): void {
+  res.status(err instanceof OperationError ? err.statusCode : 500).json({
+    error: err instanceof OperationError ? err.code : code,
+    message: err instanceof Error ? err.message : 'Failed to change the scan paths',
+  });
+}
+
 router.get('/', (_req, res) => {
   const registry = loadRegistry();
   res.status(200).json(registry);
@@ -110,58 +99,19 @@ router.put('/', (req, res) => {
     return;
   }
 
-  const entries = body.entries as unknown[];
-
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i] as Record<string, unknown>;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} must be an object`,
-        index: i,
-      });
-      return;
-    }
-    for (const field of REQUIRED_FIELDS) {
-      if (typeof entry[field] !== 'string' || !entry[field]) {
-        res.status(400).json({
-          error: 'invalid_entry',
-          message: `Entry at index ${i} is missing required field "${field}"`,
-          field,
-          index: i,
-        });
-        return;
-      }
-    }
-    if (typeof entry.enabled !== 'boolean') {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} is missing required field "enabled"`,
-        field: 'enabled',
-        index: i,
-      });
-      return;
-    }
-    const invalidField = validateEntryValues(entry);
-    if (invalidField) {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} has an invalid "${invalidField}"`,
-        field: invalidField,
-        index: i,
-      });
-      return;
-    }
+  const invalid = findInvalidEntry(body.entries as unknown[]);
+  if (invalid) {
+    res.status(400).json({ error: 'invalid_entry', ...invalid });
+    return;
   }
 
   try {
     backupRegistry();
-    saveRegistry(entries as PathEntry[]);
+    recordRegistryChange({ action: 'edit', item: 'Scan paths' }, () =>
+      saveRegistry(body.entries as PathEntry[]),
+    );
   } catch (err) {
-    res.status(500).json({
-      error: 'registry_write_failed',
-      message: err instanceof Error ? err.message : 'Failed to write registry',
-    });
+    sendRegistryError(res, err, 'registry_write_failed');
     return;
   }
 
@@ -235,46 +185,10 @@ router.post('/import', (req, res) => {
 
   const fileEntries = body.entries as unknown[];
 
-  for (let i = 0; i < fileEntries.length; i++) {
-    const entry = fileEntries[i] as Record<string, unknown>;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} must be an object`,
-        index: i,
-      });
-      return;
-    }
-    for (const field of REQUIRED_FIELDS) {
-      if (typeof entry[field] !== 'string' || !entry[field]) {
-        res.status(400).json({
-          error: 'invalid_entry',
-          message: `Entry at index ${i} is missing required field "${field}"`,
-          field,
-          index: i,
-        });
-        return;
-      }
-    }
-    if (typeof entry.enabled !== 'boolean') {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} is missing required field "enabled"`,
-        field: 'enabled',
-        index: i,
-      });
-      return;
-    }
-    const invalidField = validateEntryValues(entry);
-    if (invalidField) {
-      res.status(400).json({
-        error: 'invalid_entry',
-        message: `Entry at index ${i} has an invalid "${invalidField}"`,
-        field: invalidField,
-        index: i,
-      });
-      return;
-    }
+  const invalid = findInvalidEntry(fileEntries);
+  if (invalid) {
+    res.status(400).json({ error: 'invalid_entry', ...invalid });
+    return;
   }
 
   const existingEntries = getAllEntries();
@@ -284,37 +198,47 @@ router.post('/import', (req, res) => {
   let skipped = 0;
   const errors: string[] = [];
 
-  for (const raw of fileEntries) {
-    const entry = raw as Record<string, unknown>;
+  const importEntries = () => {
+    for (const raw of fileEntries) {
+      const entry = raw as Record<string, unknown>;
 
-    if (typeof entry.source === 'string' && entry.source === 'builtin') {
-      skipped += 1;
-      continue;
+      if (typeof entry.source === 'string' && entry.source === 'builtin') {
+        skipped += 1;
+        continue;
+      }
+
+      const id = entry.id as string;
+
+      if (existingIds.has(id)) {
+        skipped += 1;
+        continue;
+      }
+
+      try {
+        upsertEntry({
+          id,
+          label: entry.label as string,
+          path: entry.path as string,
+          type: (entry.type as PathEntry['type']) || 'mcp-config',
+          agent: (entry.agent as string | null) || null,
+          scope: (entry.scope as PathEntry['scope']) || 'global',
+          source: 'user',
+          enabled: entry.enabled as boolean,
+          sort_order: 0,
+        });
+        added += 1;
+      } catch (err) {
+        errors.push(
+          `Failed to import "${id}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
-
-    const id = entry.id as string;
-
-    if (existingIds.has(id)) {
-      skipped += 1;
-      continue;
-    }
-
-    try {
-      upsertEntry({
-        id,
-        label: entry.label as string,
-        path: entry.path as string,
-        type: (entry.type as PathEntry['type']) || 'mcp-config',
-        agent: (entry.agent as string | null) || null,
-        scope: (entry.scope as PathEntry['scope']) || 'global',
-        source: 'user',
-        enabled: entry.enabled as boolean,
-        sort_order: 0,
-      });
-      added += 1;
-    } catch (err) {
-      errors.push(`Failed to import "${id}": ${err instanceof Error ? err.message : String(err)}`);
-    }
+  };
+  try {
+    recordRegistryChange({ action: 'import', item: 'Scan paths' }, importEntries);
+  } catch (err) {
+    sendRegistryError(res, err, 'registry_write_failed');
+    return;
   }
 
   asyncReinit();
@@ -330,12 +254,11 @@ router.post('/import', (req, res) => {
 
 router.post('/reset-builtins', (_req, res) => {
   try {
-    dbResetBuiltins(BUILTIN_PATHS);
+    recordRegistryChange({ action: 'reset', item: 'Built-in scan paths' }, () =>
+      dbResetBuiltins(BUILTIN_PATHS),
+    );
   } catch (err) {
-    res.status(500).json({
-      error: 'reset_builtins_failed',
-      message: err instanceof Error ? err.message : 'Failed to reset builtins',
-    });
+    sendRegistryError(res, err, 'reset_builtins_failed');
     return;
   }
 
@@ -366,12 +289,11 @@ router.post('/reset-entry', (req, res) => {
   }
 
   try {
-    upsertEntry({ ...builtin, source: 'builtin' });
+    recordRegistryChange({ action: 'reset', item: builtin.label }, () =>
+      upsertEntry({ ...builtin, source: 'builtin' }),
+    );
   } catch (err) {
-    res.status(500).json({
-      error: 'reset_entry_failed',
-      message: err instanceof Error ? err.message : 'Failed to reset entry',
-    });
+    sendRegistryError(res, err, 'reset_entry_failed');
     return;
   }
 

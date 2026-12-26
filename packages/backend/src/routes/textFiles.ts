@@ -1,6 +1,7 @@
 import type { Request, Response, Router } from 'express';
 import { existsSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
+import type { OperationAction, OperationArea } from '../db/operations.js';
 import {
   SkillWriteConflictError,
   deleteTextFile,
@@ -9,8 +10,9 @@ import {
   readSkillSnapshot,
   safeWriteSkillFile,
   type SafeSkillWriteOptions,
+  type WriteRecord,
 } from '../writer/skillsWriter.js';
-import { missingFolders, recordCreation } from '../writer/undoCreate.js';
+import { OperationError } from '../writer/errors.js';
 
 export const MAX_TEXT_BYTES = 1024 * 1024;
 
@@ -32,6 +34,8 @@ export interface TextFileOptions {
   details?: (content: string, id: string) => object;
   /** Files that may be deleted. None by default. */
   canDelete?: (id: string) => boolean;
+  /** Which part of aidit and which tool a file belongs to, for History. */
+  owner: (id: string) => { area: OperationArea; agent: string | null };
 }
 
 class RequestError extends Error {
@@ -55,6 +59,7 @@ export function sendTextError(res: Response, err: unknown): void {
   res.status(status).json({
     error: typeof code === 'string' && typeof statusCode === 'number' ? code : 'request_failed',
     message: err instanceof Error ? err.message : 'Request failed',
+    ...(err instanceof OperationError ? err.details : {}),
   });
 }
 
@@ -129,13 +134,28 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
     }
   };
 
+  const recordFor = (
+    id: string,
+    target: TextTarget,
+    action: OperationAction,
+    sourceId?: string,
+  ): WriteRecord => ({
+    ...options.owner(id),
+    action,
+    item: basename(target.path),
+    logicalId: `text:${id}`,
+    scope: target.requiresGlobalConfirm || id.startsWith('library:global:') ? 'global' : 'project',
+    sourceAgent: sourceId === undefined ? undefined : options.owner(sourceId).agent,
+  });
+
   const write = (
     id: string,
     target: TextTarget,
     content: string,
     body: Record<string, unknown>,
-    restoring = false,
+    action?: 'restore' | 'copy',
   ) => {
+    const restoring = action === 'restore';
     assertAllowed(target, body);
     if (Buffer.byteLength(content) > MAX_TEXT_BYTES) {
       throw new RequestError(413, 'too_large', 'The text is larger than 1 MB');
@@ -147,15 +167,17 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
       const reason = readOnlyReason(readSkillSnapshot(target.realPath).content, id);
       if (reason) throw new RequestError(403, 'unsupported', reason);
     }
-    const folders = existed ? [] : missingFolders([target.realPath]);
-    const { backupPath } = safeWriteSkillFile(target.path, content, {
+    const sourceId = action === 'copy' ? String(body.sourceId) : undefined;
+    const { backupPath, operationId } = safeWriteSkillFile(target.path, content, {
       ...conflictTokens(body),
       realPath: target.realPath,
+      record: recordFor(id, target, action ?? (existed ? 'edit' : 'create'), sourceId),
     });
     return {
       ...describe(id, target),
       hasBackup: backupPath !== null,
-      undoId: existed ? null : recordCreation([target.realPath], folders),
+      operationId,
+      undoId: existed ? null : operationId,
     };
   };
 
@@ -197,7 +219,13 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
           throw new RequestError(400, 'same_path', 'Source and destination are the same file');
         }
       }
-      return write(id, target, body.content, body);
+      return write(
+        id,
+        target,
+        body.content,
+        body,
+        body.sourceId === undefined ? undefined : 'copy',
+      );
     }),
   );
 
@@ -216,8 +244,13 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
         if (typeof expectedContentHash !== 'string') {
           throw new RequestError(400, 'invalid_body', '"expectedContentHash" is required');
         }
-        const backupPath = deleteTextFile(target.path, target.realPath, expectedContentHash);
-        return { id, path: target.path, backup: basename(backupPath) };
+        const { backupPath, operationId } = deleteTextFile(
+          target.path,
+          target.realPath,
+          expectedContentHash,
+          recordFor(id, target, 'delete'),
+        );
+        return { id, path: target.path, backup: basename(backupPath), operationId };
       }),
     );
   }
@@ -246,7 +279,7 @@ export function addTextFileRoutes(router: Router, options: TextFileOptions): voi
       const { id, target } = authorize(body.id);
       const filename = stringParam(body.filename, 'filename');
       const content = readSkillBackupContent(target.path, filename, target.realPath);
-      return write(id, target, content, body, true);
+      return write(id, target, content, body, 'restore');
     }),
   );
 }

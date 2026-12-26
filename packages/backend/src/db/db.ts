@@ -42,6 +42,8 @@ function openDatabase(): DatabaseSync {
   const database = new DatabaseSync(location);
   database.exec('PRAGMA journal_mode = WAL');
   database.exec('PRAGMA foreign_keys = ON');
+  // A second aidit on the same data directory should wait for a write, not fail.
+  database.exec('PRAGMA busy_timeout = 2000');
   migrate(database);
   secureDatabaseFiles(location);
   return database;
@@ -85,13 +87,27 @@ export function prepare<P extends Params = SQLInputValue[], R = unknown>(
   };
 }
 
+let transactionDepth = 0;
+
+/** Runs `fn` in a transaction. A nested call joins the one already open. */
 export function transaction(fn: () => void): void {
-  db.exec('BEGIN');
+  if (transactionDepth > 0) {
+    fn();
+    return;
+  }
+  db.exec('BEGIN IMMEDIATE');
+  transactionDepth++;
   try {
     fn();
     db.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* SQLite already rolled back, e.g. when the disk is full */
+    }
     throw err;
+  } finally {
+    transactionDepth--;
   }
 }

@@ -11,6 +11,8 @@ export interface WriteLogRow {
   content_before: string;
   content_after: string;
   triggered_by: 'user_form' | 'user_json' | 'sync' | 'restore';
+  /** Null for writes made before operation history existed. */
+  operation_id: string | null;
 }
 
 export interface WriteLogInput {
@@ -20,11 +22,12 @@ export interface WriteLogInput {
   content_before: string;
   content_after: string;
   triggered_by: 'user_form' | 'user_json' | 'sync' | 'restore';
+  operation_id?: string;
 }
 
 const insertStmt = prepare<object>(`
-  INSERT INTO write_log (written_at, path_entry_id, absolute_path, backup_path, content_before, content_after, triggered_by)
-  VALUES (@written_at, @path_entry_id, @absolute_path, @backup_path, @content_before, @content_after, @triggered_by)
+  INSERT INTO write_log (written_at, path_entry_id, absolute_path, backup_path, content_before, content_after, triggered_by, operation_id)
+  VALUES (@written_at, @path_entry_id, @absolute_path, @backup_path, @content_before, @content_after, @triggered_by, @operation_id)
 `);
 
 const historyStmt = prepare<[string], WriteLogRow>(
@@ -93,6 +96,7 @@ export function insertWriteLog(input: WriteLogInput): number {
   const absolutePath = canonicalizePath(input.absolute_path);
   const result = insertStmt.run({
     ...input,
+    operation_id: input.operation_id ?? null,
     absolute_path: absolutePath,
     written_at: new Date().toISOString(),
   });

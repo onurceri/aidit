@@ -2,11 +2,13 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { dirname, join, relative, sep } from 'node:path';
 import { canonicalizePath } from '../canonicalPath.js';
 import { isInside, type SkillAccessChecker } from './skillAccess.js';
+import { runOperation } from './operations.js';
 import {
   assertNoSkillConflict,
   readSkillSnapshot,
-  writeSkillBytes,
+  skillBackupHooks,
   type SafeSkillWriteOptions,
+  type WriteRecord,
 } from './skillsWriter.js';
 
 export const MAX_COPY_FILES = 500;
@@ -45,6 +47,7 @@ interface SourceFile {
 interface PlannedFile extends SourceFile {
   destinationPath: string;
   realPath: string;
+  scope: 'global' | 'project';
   exists: boolean;
 }
 
@@ -208,6 +211,7 @@ export function planFolderCopy(input: {
       ...file,
       destinationPath,
       realPath: target.realPath,
+      scope: target.requiresGlobalConfirm ? 'global' : 'project',
       exists: assertFileCanExist(target.realPath, file.path),
     };
   });
@@ -239,52 +243,61 @@ function isUnchanged(file: PlannedFile): boolean {
 }
 
 /**
- * Writes a checked plan. Extra destination files are left alone. SKILL.md goes
- * last so an interrupted copy into a new folder is not picked up as a skill.
+ * Writes a checked plan as one operation. Extra destination files are left alone.
+ * SKILL.md goes last so an interrupted copy into a new folder is not picked up as a skill.
  */
 export function executeFolderCopy(
   plan: FolderCopyPlan,
   options: SafeSkillWriteOptions,
-): CopiedFile[] {
+  record: WriteRecord,
+): { files: CopiedFile[]; operationId: string | null } {
   const skill = plan.files.find((f) => f.path === SKILL_MD);
-  if (skill) {
-    assertNoSkillConflict(
-      { ...readSkillSnapshot(skill.realPath), path: skill.destinationPath },
-      options,
-    );
-  }
-
   const ordered = [...plan.files.filter((f) => f !== skill), ...(skill ? [skill] : [])];
-  const done: CopiedFile[] = [];
+  const unchanged = plan.files.filter(isUnchanged).map((file) => file.path);
 
-  for (const file of ordered) {
-    try {
-      const existed = existsSync(file.realPath);
-      if (existed && !file.exists) {
-        throw new Error('File was created on disk during the copy');
-      }
-      const unchanged = isUnchanged(file);
-      const backupPath = unchanged
-        ? null
-        : writeSkillBytes(file.destinationPath, file.realPath, file.data, file.executable);
-      done.push({
-        path: file.path,
-        size: file.data.length,
-        status: unchanged ? 'unchanged' : existed ? 'overwritten' : 'created',
-        backupPath,
-      });
-    } catch (err) {
-      const written = done.filter((f) => f.status !== 'unchanged');
-      throw new SkillCopyError(
-        500,
-        'copy_incomplete',
-        `Copy stopped at "${file.path}" after writing ${written.length} file(s): ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-        { failed: file.path, written },
-      );
-    }
-  }
+  const { operationId, targets } = runOperation(
+    { ...record, details: { unchanged, skipped: plan.skipped } },
+    ordered.map((file) => {
+      const currentMode = existsSync(file.realPath) ? statSync(file.realPath).mode & 0o777 : null;
+      const mode = ((currentMode ?? 0o644 & ~process.umask()) & ~0o111) | file.executable;
+      return {
+        ...skillBackupHooks(file.realPath),
+        logicalId: `skill:${file.destinationPath}`,
+        path: file.destinationPath,
+        realPath: file.realPath,
+        scope: file.scope,
+        agent: record.agent,
+        after: { content: file.data, mode },
+        check: (before) => {
+          if (file === skill) {
+            assertNoSkillConflict(
+              { ...readSkillSnapshot(file.realPath), path: file.destinationPath },
+              options,
+            );
+          }
+          if (before.state !== 'missing' && !file.exists) {
+            throw new SkillCopyError(
+              409,
+              'conflict',
+              `"${file.path}" was created on disk during the copy, so nothing was copied`,
+            );
+          }
+        },
+      };
+    }),
+  );
 
-  return done;
+  return {
+    operationId,
+    files: ordered.map((file, index) => ({
+      path: file.path,
+      size: file.data.length,
+      status: !targets[index].changed
+        ? 'unchanged'
+        : targets[index].before.state === 'missing'
+          ? 'created'
+          : 'overwritten',
+      backupPath: targets[index].backupPath,
+    })),
+  };
 }

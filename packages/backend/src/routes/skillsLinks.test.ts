@@ -374,7 +374,7 @@ describe('folder copy', () => {
     }
   });
 
-  it('reports what was written when a copy fails part way', () => {
+  it('writes nothing when a destination is blocked after the checks', () => {
     const skill = makeSource('midway');
     const destinationPath = join(projectDir, 'midway', 'SKILL.md');
     const plan = planFolderCopy({
@@ -388,16 +388,14 @@ describe('folder copy', () => {
     const assets = plan.files.filter((f) => f.path !== 'SKILL.md');
     mkdirSync(assets[1].realPath, { recursive: true });
 
-    let failure: unknown;
-    try {
-      executeFolderCopy(plan, {});
-    } catch (err) {
-      failure = err;
-    }
-    expect(failure).toMatchObject({
-      code: 'copy_incomplete',
-      details: { failed: assets[1].path, written: [{ path: assets[0].path }] },
-    });
+    expect(() =>
+      executeFolderCopy(
+        plan,
+        {},
+        { area: 'skill', action: 'copy', item: 'midway', logicalId: 'skill:x', scope: 'project' },
+      ),
+    ).toThrow('not a regular file');
+    expect(existsSync(assets[0].realPath)).toBe(false);
     expect(existsSync(destinationPath)).toBe(false);
   });
 });

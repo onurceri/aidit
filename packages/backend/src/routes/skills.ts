@@ -11,6 +11,7 @@ import {
   skillSlugFromPath,
 } from '../scanner/skillsScanner.js';
 import type { SkillsDirResult } from '../scanner/types.js';
+import { OperationError } from '../writer/errors.js';
 import { createSkillAccess, entryBase, type SkillAccess } from '../writer/skillAccess.js';
 import {
   SkillCopyError,
@@ -28,8 +29,8 @@ import {
   safeWriteSkillFile,
   type SafeSkillWriteOptions,
   type SkillBackupEntry,
+  type WriteRecord,
 } from '../writer/skillsWriter.js';
-import { missingFolders, recordCreation } from '../writer/undoCreate.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -39,6 +40,22 @@ const WRITABLE_EXTENSIONS = new Set(['.md', '.mdc', '.markdown', '.txt']);
 /** Global skills are only written when the request says so explicitly. */
 function needsConfirmation(target: SkillAccess, body: Record<string, unknown>): boolean {
   return target.requiresGlobalConfirm && body.confirmGlobal !== true;
+}
+
+function skillRecord(
+  target: SkillAccess,
+  action: WriteRecord['action'],
+  source?: SkillAccess,
+): WriteRecord {
+  return {
+    area: 'skill',
+    action,
+    item: skillSlugFromPath(target.path),
+    logicalId: `skill:${target.path}`,
+    scope: target.requiresGlobalConfirm ? 'global' : 'project',
+    agent: target.entry.agent,
+    sourceAgent: source?.entry.agent,
+  };
 }
 
 function loadEnabledPaths(cwd?: string): ResolvedPathEntry[] | null {
@@ -111,8 +128,8 @@ function sendSkillError(res: Response, err: unknown, fallbackCode: string): void
       ? Number((err as { statusCode?: unknown }).statusCode)
       : 500;
   const code =
-    typeof err === 'object' && err !== null && 'code' in err && err.code === 'path_changed'
-      ? 'path_changed'
+    err instanceof OperationError || (err as { code?: unknown } | null)?.code === 'path_changed'
+      ? String((err as { code: unknown }).code)
       : statusCode === 404
         ? 'not_found'
         : statusCode === 400
@@ -121,6 +138,7 @@ function sendSkillError(res: Response, err: unknown, fallbackCode: string): void
   res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
     error: code,
     message: err instanceof Error ? err.message : String(err),
+    ...(err instanceof OperationError ? err.details : {}),
   });
 }
 
@@ -339,11 +357,10 @@ router.post('/file', (req, res) => {
   }
 
   try {
-    const existed = existsSync(target.realPath);
-    const folders = existed ? [] : missingFolders([target.realPath]);
     const result = safeWriteSkillFile(resolvedPath, content, {
       ...options,
       realPath: target.realPath,
+      record: skillRecord(target, existsSync(target.realPath) ? 'edit' : 'create'),
     });
     res.status(200).json({
       path: result.path,
@@ -352,7 +369,8 @@ router.post('/file', (req, res) => {
       lastModified: result.lastModified,
       contentHash: result.contentHash,
       backupPath: result.backupPath,
-      undoId: existed ? null : recordCreation([result.realPath], folders),
+      operationId: result.operationId,
+      undoId: result.created ? result.operationId : null,
     });
   } catch (err) {
     sendSkillError(res, err, 'write_failed');
@@ -497,6 +515,7 @@ router.post('/restore', (req, res) => {
     const result = safeWriteSkillFile(resolvedPath, content, {
       ...options,
       realPath: target.realPath,
+      record: skillRecord(target, 'restore'),
     });
     res.status(200).json({
       path: result.path,
@@ -505,6 +524,7 @@ router.post('/restore', (req, res) => {
       lastModified: result.lastModified,
       contentHash: result.contentHash,
       backupPath: result.backupPath,
+      operationId: result.operationId,
       restoredFrom: filename,
     });
   } catch (err) {
@@ -864,18 +884,20 @@ router.post('/copy', (req, res) => {
     // Any optimistic tokens supplied from the preview still guard against
     // changes made after the preview was loaded.
     let backupPath: string | null;
+    let operationId: string | null;
     let assets: Record<string, unknown> = {};
-    const written = plan ? plan.files.map((file) => file.realPath) : [target.realPath];
-    const folders = anyExists ? [] : missingFolders(written);
+    const record = skillRecord(target, 'copy', source.target);
     if (plan) {
-      const copied = executeFolderCopy(plan, options);
-      backupPath = copied.find((file) => file.path === 'SKILL.md')?.backupPath ?? null;
-      assets = { files: copied, skipped: plan.skipped };
+      const copied = executeFolderCopy(plan, options, record);
+      operationId = copied.operationId;
+      backupPath = copied.files.find((file) => file.path === 'SKILL.md')?.backupPath ?? null;
+      assets = { files: copied.files, skipped: plan.skipped };
     } else {
-      backupPath = safeWriteSkillFile(destinationPath, content, {
+      ({ backupPath, operationId } = safeWriteSkillFile(destinationPath, content, {
         ...options,
         realPath: target.realPath,
-      }).backupPath;
+        record,
+      }));
     }
     const info = skillInfoFromContent(destinationPath, content);
     res.status(200).json({
@@ -885,7 +907,8 @@ router.post('/copy', (req, res) => {
       lastModified: statSync(target.realPath).mtime.toISOString(),
       contentHash: hashContent(content),
       backupPath,
-      undoId: anyExists ? null : recordCreation(written, folders),
+      operationId,
+      undoId: anyExists ? null : operationId,
       copiedFrom: source.sourcePath,
       skill: {
         name: info.name,

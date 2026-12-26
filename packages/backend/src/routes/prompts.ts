@@ -43,6 +43,10 @@ addTextFileRoutes(router, {
     const file = id.slice(id.indexOf(':', id.indexOf(':') + 1) + 1);
     return describePrompt(formatOf(id), content, file.replace(/\.(?:md|toml)$/i, ''));
   },
+  owner: (id) =>
+    id.startsWith('library:')
+      ? { area: 'prompt', agent: null }
+      : { area: 'command', agent: commandFormatOf(id) ?? null },
   canDelete: (id) => id.startsWith('library:'),
 });
 

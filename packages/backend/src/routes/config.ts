@@ -7,7 +7,17 @@ import {
   resolveConfigLocation,
   type VirtualConfigTarget,
 } from '../scanner/virtualConfigs.js';
-import { safeWrite, applyServerChange, SafeWriteError } from '../writer/safeWriter.js';
+import {
+  safeWrite,
+  applyServerBatch,
+  applyServerChange,
+  SafeWriteError,
+  type BatchItem,
+} from '../writer/safeWriter.js';
+import { OperationError } from '../writer/errors.js';
+import type { OperationDetails } from '../writer/operations.js';
+import { getOperationByRequest } from '../db/operations.js';
+import { parseRequestId } from './requestId.js';
 import type { ServerOperation } from '../writer/mcpMutations.js';
 import type { NormalizedServer } from '../scanner/dialects.js';
 import { getHistory, getById as getWriteLogById } from '../db/writeLog.js';
@@ -81,8 +91,11 @@ function assertExpectedAbsolutePath(
 function sendWriteError(res: Response, err: unknown, code = 'write_failed'): void {
   if (err instanceof SafeWriteError) {
     const errors = (err as SafeWriteError & { errors?: unknown }).errors;
-    const errorCode = err.statusCode === 409 ? 'conflict' : code;
-    res.status(err.statusCode).json({ error: errorCode, message: err.message, errors });
+    const recorded = err instanceof OperationError ? err : null;
+    const errorCode = recorded?.code ?? (err.statusCode === 409 ? 'conflict' : code);
+    res
+      .status(err.statusCode)
+      .json({ error: errorCode, message: err.message, errors, ...recorded?.details });
     return;
   }
   res.status(500).json({
@@ -260,6 +273,81 @@ router.post('/:pathEntryId/servers', (req, res) => {
   }
 });
 
+/**
+ * One confirmed set of server changes, possibly in several files. Body:
+ *   { items: [{ pathEntryId, server, create?, expectedLastModified?, expectedAbsolutePath? }],
+ *     item?, sourceAgent?, requestId? }
+ */
+router.post('/batch', (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const invalid = (message: string) => res.status(400).json({ error: 'invalid_body', message });
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 2000) {
+    invalid('"items" must be a list of 1 to 2000 server changes');
+    return;
+  }
+  const requestId = parseRequestId(body.requestId);
+  if (requestId === null) {
+    invalid('"requestId" must be a short string');
+    return;
+  }
+
+  const items: BatchItem[] = [];
+  try {
+    const cwd = requestCwd(req);
+    for (const raw of body.items as unknown[]) {
+      const entry = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const server = parseServer(entry.server);
+      const expected = queryExpectedLastModified(entry);
+      const expectedTarget = queryExpectedAbsolutePath(entry);
+      if (typeof entry.pathEntryId !== 'string' || !server) {
+        invalid('Every item needs a "pathEntryId" and a "server"');
+        return;
+      }
+      if (expected.error || expectedTarget.error) {
+        invalid(expected.error ?? expectedTarget.error ?? '');
+        return;
+      }
+      assertExpectedAbsolutePath(entry.pathEntryId, cwd, expectedTarget.value);
+      items.push({
+        pathEntryId: entry.pathEntryId,
+        server,
+        create: entry.create === true,
+        expectedLastModified: expected.value,
+      });
+    }
+
+    const previous = requestId && getOperationByRequest(requestId);
+    if (previous) {
+      const { servers = [] } = JSON.parse(previous.details) as OperationDetails;
+      if (
+        previous.status !== 'completed' ||
+        servers.length !== items.length ||
+        servers.some((server, i) => server.name !== items[i].server.name)
+      ) {
+        throw new SafeWriteError('This request was already used. See History for its result', 409);
+      }
+      res.status(200).json({
+        operationId: previous.id,
+        results: servers.map((server, i) => ({
+          pathEntryId: items[i].pathEntryId,
+          serverName: server.name,
+          ok: server.ok,
+          ...(server.ok ? {} : { error: 'Could not be written to this config' }),
+        })),
+      });
+      return;
+    }
+    const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+    const item = text(body.item);
+    const sourceAgent = text(body.sourceAgent);
+    res
+      .status(200)
+      .json(applyServerBatch(items, { ...(item ? { item } : {}), sourceAgent, requestId }, cwd));
+  } catch (err) {
+    sendWriteError(res, err);
+  }
+});
+
 /** Never expose unrelated Claude projects or global settings from physical history. */
 function historyContent(virtual: VirtualConfigTarget | undefined, content: string): string {
   if (virtual?.kind !== 'claude-local-project') return content;
@@ -289,6 +377,7 @@ router.get('/:pathEntryId/history', (req, res) => {
       id: e.id,
       writtenAt: e.written_at,
       trigger: e.triggered_by,
+      operationId: e.operation_id,
       backupPath: e.backup_path,
       contentBeforePreview: contentBefore.slice(0, 200),
       contentAfterPreview: contentAfter.slice(0, 200),

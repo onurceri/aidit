@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { listBackups, restoreBackup, SafeWriteError, BACKUP_BASE } from '../writer/index.js';
+import { OperationError } from '../writer/errors.js';
 import { getAllEntries, getEntryById } from '../db/pathRegistry.js';
 import { expandGlob, isGlobPattern, resolvePath } from '../scanner/pathResolver.js';
 import { canonicalizePath } from '../canonicalPath.js';
@@ -198,8 +199,14 @@ router.post('/:pathEntryId/restore', (req, res) => {
   } catch (err) {
     if (err instanceof SafeWriteError) {
       res.status(err.statusCode).json({
-        error: err.statusCode === 409 ? 'conflict' : 'restore_failed',
+        error:
+          err instanceof OperationError
+            ? err.code
+            : err.statusCode === 409
+              ? 'conflict'
+              : 'restore_failed',
         message: err.message,
+        ...(err instanceof OperationError ? err.details : {}),
       });
       return;
     }
