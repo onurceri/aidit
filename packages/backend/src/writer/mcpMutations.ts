@@ -13,7 +13,8 @@ import type { ConfigFormat } from '../scanner/types.js';
 import { SafeWriteError } from './errors.js';
 
 export type ServerOperation =
-  | { op: 'upsert'; server: NormalizedServer; originalName?: string }
+  /** `create` refuses a name that is taken; without it, copy and bulk apply replace the entry. */
+  | { op: 'upsert'; server: NormalizedServer; originalName?: string; create?: boolean }
   | { op: 'delete'; name: string }
   | { op: 'toggle'; name: string; enabled: boolean };
 
@@ -336,7 +337,7 @@ export function applyServerOperation(
         );
       }
       const previous = getEntry(originalName);
-      if (originalName !== name && entryExists(name)) {
+      if ((operation.create || originalName !== name) && entryExists(name)) {
         throw new SafeWriteError(`A server named "${name}" already exists`, 409);
       }
 

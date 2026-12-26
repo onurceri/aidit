@@ -212,7 +212,7 @@ export interface ServerInput {
 }
 
 export type ServerOperation =
-  | { op: 'upsert'; server: ServerInput; originalName?: string; trigger?: 'sync' }
+  | { op: 'upsert'; server: ServerInput; originalName?: string; create?: boolean; trigger?: 'sync' }
   | { op: 'delete'; name: string }
   | { op: 'toggle'; name: string; enabled: boolean };
 

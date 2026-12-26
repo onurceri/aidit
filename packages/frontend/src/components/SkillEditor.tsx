@@ -6,7 +6,13 @@ import { Dialog } from './skills/Dialog';
 import { BackupsPanel } from './skills/BackupsPanel';
 import { ConflictPanel, type ConflictState } from './skills/ConflictPanel';
 import { restoreSkillBackup, type SkillWriteTokens } from '../lib/skillsApi';
-import { describeSkillError, errorCode, globalWriteMessage, isConflictError } from '../lib/skills';
+import {
+  describeSkillError,
+  errorCode,
+  globalWriteMessage,
+  isConflictError,
+  sanitizeSlugInput,
+} from '../lib/skills';
 
 export interface SkillSaveResult {
   content?: string;
@@ -303,6 +309,11 @@ export function SkillEditor({
               autoFocus
             />
           </label>
+          {filename.trim() && sanitizeSlugInput(filename) !== filename.trim() ? (
+            <p className="text-xs text-fg-2" role="status">
+              The folder will be named {sanitizeSlugInput(filename) || 'my-skill'}.
+            </p>
+          ) : null}
           {skillsDir ? (
             <p className="font-mono text-xs text-fg-3 truncate" title={skillsDir}>
               {targetPath(filename)}
